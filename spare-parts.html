@@ -134,7 +134,6 @@ body *{visibility:hidden!important}
 .qr-paper{position:absolute;left:20px;top:20px;border:0!important}
 .modal{background:#fff!important}
 }
-.pagination{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 0}.pagination button{border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:7px;padding:7px 12px;font-size:12px}.pagination button:disabled{opacity:.4;cursor:not-allowed}.pagination .page-info{font-size:12px;color:var(--muted);margin-right:auto}
 </style>
 </head>
 
@@ -240,7 +239,6 @@ body *{visibility:hidden!important}
     <span id="resultCount">0 รายการ</span>
     <span>ยอดคงเหลือคำนวณจากประวัติ IN/OUT</span>
   </div>
-  <div id="inventoryPager" class="pagination"></div>
 </section>
 </section>
 
@@ -407,16 +405,11 @@ const $ = id => document.getElementById(id);
 
 let parts = [];
 let masterParts = [];
-let masterOrderByKey = new Map();
-let masterOrderByPart = new Map();
 let movements = [];
 let currentPart = null;
 let currentCodeRows = [];
 let selectedCodePart = null;
 let currentQRUrl = '';
-const PAGE_SIZE = 100;
-let inventoryPage = 1;
-let historyPage = 1;
 
 /*
   แยกจาก Part Data เดิม:
@@ -517,14 +510,25 @@ function setConnection(ok,msg){
 }
 
 function sortParts(a,b){
-  const noA=partNo(a);
-  const noB=partNo(b);
-  const keyA=noA+'|'+code(a);
-  const keyB=noB+'|'+code(b);
-  const orderA=masterOrderByKey.get(keyA) ?? masterOrderByPart.get(noA) ?? Number.MAX_SAFE_INTEGER;
-  const orderB=masterOrderByKey.get(keyB) ?? masterOrderByPart.get(noB) ?? Number.MAX_SAFE_INTEGER;
-  if(orderA!==orderB) return orderA-orderB;
-  return noA.localeCompare(noB,undefined,{numeric:true});
+  return partNo(a).localeCompare(partNo(b),undefined,{numeric:true});
+}
+
+// ดึงข้อมูลทุกหน้า ป้องกัน Supabase จำกัดผลลัพธ์ไว้ที่ 1,000 แถว
+async function fetchAllRows(table,orderColumn='id'){
+  const pageSize=1000;
+  const all=[];
+  let from=0;
+  while(true){
+    const {data,error}=await db.from(table).select('*')
+      .order(orderColumn,{ascending:true,nullsFirst:true})
+      .range(from,from+pageSize-1);
+    if(error) throw error;
+    const batch=data||[];
+    all.push(...batch);
+    if(batch.length<pageSize) break;
+    from+=pageSize;
+  }
+  return all;
 }
 
 function findMasterById(id){
@@ -539,35 +543,6 @@ function findInventoryPart(no){
 // LOAD INVENTORY + NEW MASTER DATA
 // ==========================================
 
-// โหลดข้อมูลจาก Supabase เป็นช่วง ๆ เพื่อไม่ติดเพดาน 1,000 แถวต่อคำขอ
-async function fetchAllPages(buildQuery,pageSize=1000){
-  const all=[];
-  for(let from=0;;from+=pageSize){
-    const {data,error}=await buildQuery().range(from,from+pageSize-1);
-    if(error) throw error;
-    const rows=data||[];
-    all.push(...rows);
-    if(rows.length<pageSize) break;
-  }
-  return all;
-}
-
-function renderPager(elementId,total,page,onChange){
-  const el=$(elementId);
-  if(!el) return;
-  const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));
-  if(total<=PAGE_SIZE){el.innerHTML='';return;}
-  el.innerHTML=`<span class="page-info">หน้า ${page.toLocaleString()} / ${pages.toLocaleString()} · ${total.toLocaleString()} รายการ</span>
-    <button type="button" data-pager="first" ${page<=1?'disabled':''}>หน้าแรก</button>
-    <button type="button" data-pager="prev" ${page<=1?'disabled':''}>ก่อนหน้า</button>
-    <button type="button" data-pager="next" ${page>=pages?'disabled':''}>ถัดไป</button>
-    <button type="button" data-pager="last" ${page>=pages?'disabled':''}>หน้าสุดท้าย</button>`;
-  el.querySelectorAll('button[data-pager]').forEach(btn=>btn.addEventListener('click',()=>{
-    const action=btn.dataset.pager;
-    onChange(action==='first'?1:action==='prev'?page-1:action==='next'?page+1:pages);
-  }));
-}
-
 async function loadInventory(){
   hideStatus();
   $('loadLabel').textContent='กำลังโหลดข้อมูล...';
@@ -575,27 +550,17 @@ async function loadInventory(){
 
   try{
     const [inventoryRows,masterRows]=await Promise.all([
-      fetchAllPages(()=>db.from(INVENTORY_VIEW).select('*').order('part_no',{ascending:true})),
-      fetchAllPages(()=>db.from(MASTER_TABLE).select('*').order('sort_order',{ascending:true,nullsFirst:false}).order('part_no',{ascending:true}).order('code',{ascending:true}))
+      fetchAllRows(INVENTORY_VIEW,'part_no'),
+      fetchAllRows(MASTER_TABLE,'source_excel_row')
     ]);
 
-    masterParts=(masterRows||[]).filter(p=>partNo(p));
-    masterOrderByKey.clear();
-    masterOrderByPart.clear();
-
-    masterParts.forEach(p=>{
-      const no=partNo(p);
-      const c=code(p);
-      const order=(p.sort_order===null||p.sort_order===undefined||p.sort_order==='')?NaN:Number(p.sort_order);
-      if(!no||!Number.isFinite(order)) return;
-      masterOrderByKey.set(no+'|'+c,order);
-      if(!masterOrderByPart.has(no)||order<masterOrderByPart.get(no)){
-        masterOrderByPart.set(no,order);
-      }
+    parts=inventoryRows.filter(p=>partNo(p)).sort(sortParts);
+    // เก็บทุกแถวจาก Excel รวมถึงแถวที่ Part No หรือ CODE ว่าง
+    // และรักษาลำดับแถวเดิมจาก source_excel_row
+    masterParts=masterRows.sort((a,b)=>{
+      const ar=Number(a.source_excel_row||0),br=Number(b.source_excel_row||0);
+      return ar-br || Number(a.id||0)-Number(b.id||0);
     });
-
-    parts=(inventoryRows||[]).filter(p=>partNo(p)).sort(sortParts);
-    inventoryPage=1;
 
     renderInventory();
     updateStats();
@@ -632,15 +597,12 @@ function renderInventory(){
     return hay.includes(q)&&(f==='ALL'||state(p).text===f);
   });
 
-  const pages=Math.max(1,Math.ceil(list.length/PAGE_SIZE));
-  inventoryPage=Math.min(inventoryPage,pages);
-  const pageRows=list.slice((inventoryPage-1)*PAGE_SIZE,inventoryPage*PAGE_SIZE);
-  $('inventoryBody').innerHTML=list.length?pageRows.map((p,i)=>{
+  $('inventoryBody').innerHTML=list.length?list.map((p,i)=>{
     const st=state(p);
     const std=standard(p);
     return `
       <tr>
-        <td>${(inventoryPage-1)*PAGE_SIZE+i+1}</td>
+        <td>${i+1}</td>
         <td>${esc(customer(p)||'-')}</td>
         <td><span class="partno">${esc(partNo(p))}</span></td>
         <td>${esc(code(p)||'-')}</td>
@@ -660,8 +622,7 @@ function renderInventory(){
       </tr>`;
   }).join(''):'<tr><td colspan="12" class="empty">ไม่พบข้อมูล PART</td></tr>';
 
-  $('resultCount').textContent=`แสดง ${pageRows.length.toLocaleString()} รายการในหน้านี้ จาก ${list.length.toLocaleString()} รายการที่ค้นพบ / ทั้งหมด ${parts.length.toLocaleString()} PART`;
-  renderPager('inventoryPager',list.length,inventoryPage,p=>{inventoryPage=p;renderInventory();});
+  $('resultCount').textContent=`แสดง ${list.length.toLocaleString()} จาก ${parts.length.toLocaleString()} PART`;
 }
 
 function updateStats(){
@@ -683,8 +644,8 @@ function updateStats(){
 // ==========================================
 
 function getCodeRows(no){
-  return masterParts.filter(x=>partNo(x).toLowerCase()===String(no).toLowerCase())
-    .sort(sortParts);
+  // แสดงตามลำดับ Excel ไม่เรียง CODE ใหม่ เพื่อให้ตรงกับต้นฉบับ
+  return masterParts.filter(x=>partNo(x).toLowerCase()===String(no).toLowerCase());
 }
 
 async function openPartByNo(no){
@@ -761,8 +722,9 @@ function populatePartSelect(){
   const s=$('movePartSelect');
   const old=s.value;
 
+  const selectableParts=masterParts.filter(p=>partNo(p));
   s.innerHTML='<option value="">-- เลือก CODE / PART NO --</option>'+
-    masterParts.map(p=>`
+    selectableParts.map(p=>`
       <option value="${esc(p.id)}">
         ${esc(
           (code(p)?code(p)+' | ':'')+
@@ -771,7 +733,7 @@ function populatePartSelect(){
         )}
       </option>`).join('');
 
-  if(masterParts.some(p=>String(p.id)===String(old))) s.value=old;
+  if(selectableParts.some(p=>String(p.id)===String(old))) s.value=old;
   updateSelectedPart();
 }
 
@@ -886,13 +848,16 @@ async function saveMovement(){
 // ==========================================
 
 async function fetchMovements(part=null){
-  return await fetchAllPages(()=>{
-    let query=db.from(MOVEMENT_TABLE).select('*')
-      .order('movement_date',{ascending:false})
-      .order('created_at',{ascending:false});
-    if(part) query=query.eq('part_no',part);
-    return query;
-  });
+  let query=db.from(MOVEMENT_TABLE).select('*')
+    .order('movement_date',{ascending:false})
+    .order('created_at',{ascending:false})
+    .limit(2000);
+
+  if(part) query=query.eq('part_no',part);
+
+  const {data,error}=await query;
+  if(error) throw error;
+  return data||[];
 }
 
 function getMasterForPart(no){
@@ -921,7 +886,6 @@ async function openAllHistory(){
 
   try{
     movements=await fetchMovements();
-    historyPage=1;
     renderAllHistory();
   }catch(err){
     showStatus('โหลดประวัติไม่สำเร็จ: '+err.message,'error');
@@ -938,10 +902,7 @@ function renderAllHistory(){
       [m.part_no,m.remark,code(master),partName(master)].join(' ').toLowerCase().includes(q);
   });
 
-  const pages=Math.max(1,Math.ceil(list.length/PAGE_SIZE));
-  historyPage=Math.min(historyPage,pages);
-  const pageRows=list.slice((historyPage-1)*PAGE_SIZE,historyPage*PAGE_SIZE);
-  $('allHistoryBody').innerHTML=list.length?pageRows.map(m=>{
+  $('allHistoryBody').innerHTML=list.length?list.map(m=>{
     const master=getMasterForPart(m.part_no);
     return `
       <tr>
@@ -956,8 +917,7 @@ function renderAllHistory(){
       </tr>`;
   }).join(''):'<tr><td colspan="8" class="empty">ไม่พบประวัติ</td></tr>';
 
-  $('historyCount').textContent=`แสดง ${pageRows.length.toLocaleString()} รายการในหน้านี้ จากทั้งหมด ${list.length.toLocaleString()} รายการ`;
-  renderPager('historyPager',list.length,historyPage,p=>{historyPage=p;renderAllHistory();});
+  $('historyCount').textContent=`แสดง ${list.length.toLocaleString()} รายการ (โหลดล่าสุดไม่เกิน 2,000 รายการ)`;
 }
 
 // ==========================================
@@ -1186,15 +1146,7 @@ async function importExcel(file){
 // ==========================================
 
 function masterExcelKey(value){
-  return String(value??'').trim().toLowerCase().replace(/[\s_-]/g,'');
-}
-
-function masterExcelCell(row,names){
-  for(const name of names){
-    const key=masterExcelKey(name);
-    if(row[key]!==undefined&&row[key]!==null) return String(row[key]).trim();
-  }
-  return '';
+  return String(value??'').replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[\s_-]/g,'');
 }
 
 function downloadMasterTemplate(){
@@ -1204,30 +1156,9 @@ function downloadMasterTemplate(){
   }
 
   const rows=[
-    {
-      'Customer':'ATH',
-      'Part No':'606402600C',
-      'CODE':'AT-01-01',
-      'Part Name':'SHOULDER PUNCH',
-      'Standard':'H-PHAX13-80-P10.10',
-      'Standard Min':1
-    },
-    {
-      'Customer':'ATH',
-      'Part No':'606402600C',
-      'CODE':'AT-01-02',
-      'Part Name':'SHOULDER PUNCH',
-      'Standard':'H-PHAX10-80-P6.20',
-      'Standard Min':1
-    },
-    {
-      'Customer':'ATH',
-      'Part No':'606402600C',
-      'CODE':'AT-01-03',
-      'Part Name':'PUNCH INSERT',
-      'Standard':'',
-      'Standard Min':0
-    }
+    {'No':1,'Customer':'ATH','Part No':'606402600C','CODE':'AT-01-01','Part Name':'SHOULDER PUNCH','Standard':'H-PHAX13-80-P10.10','Min':''},
+    {'No':1,'Customer':'','Part No':'','CODE':'AT-01-02','Part Name':'SHOULDER PUNCH','Standard':'H-PHAX10-80-P6.20','Min':''},
+    {'No':2,'Customer':'ATH','Part No':'','CODE':'','Part Name':'PART ONLY','Standard':'','Min':''}
   ];
 
   const wb=XLSX.utils.book_new();
@@ -1235,33 +1166,8 @@ function downloadMasterTemplate(){
   XLSX.writeFile(wb,'TNC_SPARE_PARTS_MASTER_TEMPLATE.xlsx');
 }
 
-// อ่านข้อมูลเดิมจากตารางใหม่เท่านั้น
-async function getExistingMasterKeys(){
-  const existingKeys=new Set();
-  let from=0;
-  const pageSize=1000;
-
-  while(true){
-    const {data,error}=await db.from(MASTER_TABLE)
-      .select('part_no,code')
-      .range(from,from+pageSize-1);
-
-    if(error) throw error;
-    if(!data||data.length===0) break;
-
-    data.forEach(row=>{
-      const no=String(row.part_no||'').trim().toUpperCase();
-      const codeValue=String(row.code||'').trim().toUpperCase();
-      existingKeys.add(no+'|'+codeValue);
-    });
-
-    if(data.length<pageSize) break;
-    from+=pageSize;
-  }
-
-  return existingKeys;
-}
-
+// นำเข้าโดยแทนที่ Master ทั้งชุดผ่าน RPC transaction
+// เก็บทุกแถวที่มีข้อมูลจริง ไม่เติม Customer/Part No ลงแถวถัดไป และไม่ลบแถว CODE ซ้ำ
 async function importMasterExcel(file){
   if(!window.XLSX){
     showStatus('ไม่สามารถโหลดระบบ Excel ได้','error');
@@ -1270,7 +1176,7 @@ async function importMasterExcel(file){
 
   const btn=$('importMasterBtn');
   btn.disabled=true;
-  btn.textContent='กำลังตรวจสอบข้อมูล...';
+  btn.textContent='กำลังอ่าน Excel...';
 
   try{
     const buffer=await file.arrayBuffer();
@@ -1278,169 +1184,120 @@ async function importMasterExcel(file){
     const sheet=workbook.Sheets[workbook.SheetNames[0]];
     if(!sheet) throw new Error('ไม่พบ Sheet ในไฟล์ Excel');
 
-    // อ่านเป็น Array เพื่อรองรับแถวที่เว้น Part No / Customer ไว้ในแถวต่อเนื่อง
     const matrix=XLSX.utils.sheet_to_json(sheet,{
       header:1,defval:'',raw:false,blankrows:true
     });
-    if(!matrix.length) throw new Error('ไม่พบข้อมูลในไฟล์ Excel');
+    if(matrix.length<2) throw new Error('ไม่พบแถวข้อมูลในไฟล์ Excel');
 
-    const normalize=value=>String(value??'').replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[\s_-]/g,'');
-    const headers=matrix[0].map(normalize);
+    const headers=matrix[0].map(masterExcelKey);
     const findColumn=names=>{
       for(const name of names){
-        const index=headers.indexOf(normalize(name));
+        const index=headers.indexOf(masterExcelKey(name));
         if(index!==-1) return index;
       }
       return -1;
     };
+
     const col={
+      no:findColumn(['No']),
       customer:findColumn(['Customer','Customer Name']),
       partNo:findColumn(['Part No','Part Number','part_no']),
       code:findColumn(['CODE','Part Code']),
       partName:findColumn(['Part Name','Name']),
       standard:findColumn(['Standard']),
-      min:findColumn(['Standard Min','Standard Minimum','standard_min','Min','Min Stock','Minimum Stock'])
+      min:findColumn(['Min','Standard Min','Standard Minimum','standard_min','Min Stock','Minimum Stock'])
     };
-    if(col.partNo===-1||col.code===-1) throw new Error('ไม่พบหัวคอลัมน์ Part No หรือ CODE กรุณาตรวจสอบแถวหัวตาราง');
+
+    const required=['customer','partNo','code','partName','standard'];
+    const missing=required.filter(key=>col[key]===-1);
+    if(missing.length){
+      throw new Error('หัวตารางไม่ครบ ต้องมี Customer, Part No, CODE, Part Name และ Standard');
+    }
 
     const cell=(row,index)=>index<0?'':String(row[index]??'').trim();
-    const errors=[],validRows=[],fileKeys=new Set();
-    let lastCustomer='',lastPartNo='';
+    const rows=[];
+    const errors=[];
 
     for(let index=1;index<matrix.length;index++){
       const row=matrix[index]||[];
-      const rowNo=index+1;
+      // ข้ามเฉพาะแถวที่ว่างทุกช่องจริง ๆ
       if(!row.some(value=>String(value??'').trim()!=='')) continue;
 
-      const customerCell=cell(row,col.customer);
-      const partNoCell=cell(row,col.partNo);
-      const codeValue=cell(row,col.code);
-      const part_name=cell(row,col.partName);
-      const standardValue=cell(row,col.standard);
-      const standardMinValue=cell(row,col.min);
+      const excelRow=index+1;
+      const noValue=cell(row,col.no);
+      const minValue=cell(row,col.min);
+      let excelNo=null;
+      let standardMin=null;
 
-      // ใช้ Customer และ Part No ล่าสุดกับแถว CODE ที่เว้นช่องว่างไว้
-      if(customerCell) lastCustomer=customerCell;
-      if(partNoCell) lastPartNo=partNoCell;
-
-      if(!codeValue){
-        const meaningful=[customerCell,partNoCell,part_name,standardValue,standardMinValue].some(value=>value!=='');
-        if(meaningful) errors.push(`แถว ${rowNo}: ไม่มี CODE`);
-        continue;
-      }
-      if(!lastPartNo){
-        errors.push(`แถว ${rowNo}: ไม่มี Part No และไม่มี Part No จากแถวก่อนหน้า`);
-        continue;
-      }
-
-      let standard_min=0;
-      if(standardMinValue!==''){
-        const parsed=Number(standardMinValue.replace(/,/g,''));
-        if(!Number.isInteger(parsed)||parsed<0){
-          errors.push(`แถว ${rowNo}: Standard Min ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป`);
+      if(noValue!==''){
+        const n=Number(noValue.replace(/,/g,''));
+        if(!Number.isInteger(n)||n<0){
+          errors.push(`แถว ${excelRow}: No ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป`);
           continue;
         }
-        standard_min=parsed;
+        excelNo=n;
       }
 
-      const duplicateKey=lastPartNo.toUpperCase()+'|'+codeValue.toUpperCase();
-      if(fileKeys.has(duplicateKey)){
-        errors.push(`แถว ${rowNo}: PART NO + CODE ซ้ำกันในไฟล์ (${lastPartNo} | ${codeValue})`);
-        continue;
+      if(minValue!==''){
+        const n=Number(minValue.replace(/,/g,''));
+        if(!Number.isInteger(n)||n<0){
+          errors.push(`แถว ${excelRow}: Min ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป`);
+          continue;
+        }
+        standardMin=n;
       }
-      fileKeys.add(duplicateKey);
-      validRows.push({
-        rowNo,customer:lastCustomer,part_no:lastPartNo.trim(),code:codeValue.trim(),
-        part_name,standard:standardValue,standard_min,
-        sort_order:rowNo
+
+      rows.push({
+        excel_no:excelNo,
+        source_excel_row:excelRow,
+        customer:cell(row,col.customer),
+        part_no:cell(row,col.partNo),
+        code:cell(row,col.code),
+        part_name:cell(row,col.partName),
+        standard:cell(row,col.standard),
+        standard_min:standardMin
       });
     }
 
-    if(!validRows.length) throw new Error('ไม่พบรายการ CODE ที่ถูกต้องในไฟล์\n'+errors.slice(0,10).join('\n'));
-
-    btn.textContent='กำลังตรวจสอบข้อมูลเดิม...';
-    const existingKeys=await getExistingMasterKeys();
-    const insertRows=[];
-    const updateRows=[];
-    let duplicateCount=0;
-
-    validRows.forEach(row=>{
-      const key=row.part_no.toUpperCase()+'|'+row.code.toUpperCase();
-      const data={
-        customer:row.customer||null,
-        part_no:row.part_no,
-        code:row.code,
-        part_name:row.part_name||null,
-        standard:row.standard||null,
-        standard_min:row.standard_min,
-        sort_order:row.sort_order
-      };
-
-      if(existingKeys.has(key)){
-        duplicateCount++;
-        updateRows.push(data);
-      }else{
-        existingKeys.add(key);
-        insertRows.push(data);
-      }
-    });
-
-    if(!insertRows.length&&!updateRows.length){
-      showStatus(`ไม่พบรายการที่นำเข้าได้ | ข้อมูลผิดพลาด ${errors.length} แถว`,'info');
-      return;
+    if(errors.length){
+      throw new Error('พบข้อมูลที่ไม่ถูกต้อง จึงยกเลิกการนำเข้าทั้งหมด:\n'+errors.slice(0,12).join('\n'));
     }
+    if(!rows.length) throw new Error('ไม่พบรายการข้อมูลสำหรับนำเข้า');
 
-    const preview=validRows.slice(0,10).map((row,index)=>`${index+1}. ${row.part_no} | ${row.code}`).join('\n');
-    const confirmText=`ตรวจสอบข้อมูลก่อนนำเข้า\n\nรายการใหม่: ${insertRows.length} รายการ\nรายการเดิมที่จะปรับข้อมูลและลำดับ: ${updateRows.length} รายการ\nข้อมูลผิดพลาด: ${errors.length} แถว\n\nตัวอย่างข้อมูลตามลำดับ Excel:\n${preview}\n\nยืนยันนำเข้าและจัดลำดับตาม Excel หรือไม่?`;
+    const withCode=rows.filter(r=>r.code).length;
+    const partOnly=rows.filter(r=>!r.code&&r.part_no).length;
+    const blankPartNo=rows.filter(r=>!r.part_no).length;
+    const codeRows=rows.filter(r=>r.code);
+    const duplicateCodes=codeRows.length-new Set(codeRows.map(r=>`${r.part_no}\u0000${r.code}`)).size;
+
+    const confirmText=
+      `ตรวจสอบข้อมูลก่อนแทนที่ Master เดิม\n\n`+
+      `จำนวนแถวที่จะนำเข้า: ${rows.length.toLocaleString()} แถว\n`+
+      `แถวที่มี CODE: ${withCode.toLocaleString()} แถว\n`+
+      `แถว PART อย่างเดียว: ${partOnly.toLocaleString()} แถว\n`+
+      `แถวที่ Part No ว่าง: ${blankPartNo.toLocaleString()} แถว\n`+
+      `CODE ซ้ำในไฟล์ (จะเก็บไว้ทั้งหมด): ${duplicateCodes.toLocaleString()} แถว\n\n`+
+      `ระบบจะลบข้อมูลเดิมใน ${MASTER_TABLE} แล้วบันทึกตามลำดับ Excel\n`+
+      `ช่อง Customer และ Part No ที่ว่างจะคงว่าง ไม่เติมค่าจากแถวก่อนหน้า\n`+
+      `ประวัติ IN/OUT ใน ${MOVEMENT_TABLE} จะไม่ถูกลบ\n\n`+
+      `ยืนยันแทนที่ข้อมูล Master ทั้งหมดหรือไม่?`;
+
     if(!window.confirm(confirmText)) return;
 
-    btn.textContent='กำลังปรับลำดับข้อมูลเดิม...';
-    let updated=0;
-    let inserted=0;
-    const saveErrors=[];
-    const updateBatchSize=20;
-
-    for(let i=0;i<updateRows.length;i+=updateBatchSize){
-      const batch=updateRows.slice(i,i+updateBatchSize);
-      const results=await Promise.all(batch.map(row=>
-        db.from(MASTER_TABLE)
-          .update({
-            customer:row.customer,
-            part_name:row.part_name,
-            standard:row.standard,
-            standard_min:row.standard_min,
-            sort_order:row.sort_order
-          })
-          .eq('part_no',row.part_no)
-          .eq('code',row.code)
-      ));
-
-      results.forEach((result,index)=>{
-        if(result.error){
-          saveErrors.push(`ปรับ ${batch[index].part_no} / ${batch[index].code}: ${result.error.message}`);
-        }else{
-          updated++;
-        }
-      });
-      btn.textContent=`กำลังปรับลำดับข้อมูลเดิม... ${Math.min(i+batch.length,updateRows.length)}/${updateRows.length}`;
-    }
-
-    btn.textContent='กำลังเพิ่ม PART / CODE ใหม่...';
-    const batchSize=100;
-    for(let i=0;i<insertRows.length;i+=batchSize){
-      const batch=insertRows.slice(i,i+batchSize);
-      const batchNo=Math.floor(i/batchSize)+1;
-      const {error}=await db.from(MASTER_TABLE).insert(batch);
-      if(error) saveErrors.push(`เพิ่มข้อมูลชุด ${batchNo} (${batch.length} รายการ): ${error.message}`);
-      else inserted+=batch.length;
-      btn.textContent=`กำลังบันทึกข้อมูลใหม่... ${Math.min(i+batch.length,insertRows.length)}/${insertRows.length}`;
+    btn.textContent=`กำลังบันทึก ${rows.length.toLocaleString()} แถว...`;
+    const {data,error}=await db.rpc('replace_spare_parts_master',{p_rows:rows});
+    if(error) throw error;
+    if(Number(data)!==rows.length){
+      throw new Error(`จำนวนแถวที่บันทึกไม่ตรงกัน (ส่ง ${rows.length} / บันทึก ${data})`);
     }
 
     await loadInventory();
-    let message=`เพิ่มใหม่ ${inserted} รายการ | อัปเดตข้อมูลและลำดับเดิม ${updated} รายการ | เรียงตาม Excel แล้ว`;
-    if(errors.length) message+=` | ข้อมูลผิดพลาด ${errors.length} แถว: ${errors.slice(0,5).join(' / ')}`;
-    if(saveErrors.length) message+=` | มีข้อผิดพลาด ${saveErrors.length} รายการ: ${saveErrors.slice(0,3).join(' / ')}`;
-    showStatus(message,(errors.length||saveErrors.length)?'info':'success');
+    showStatus(
+      `นำเข้า Master สำเร็จ ${Number(data).toLocaleString()} แถว | `+
+      `มี CODE ${withCode.toLocaleString()} | PART-only ${partOnly.toLocaleString()} | `+
+      `เก็บ CODE ซ้ำ ${duplicateCodes.toLocaleString()} แถว | เรียงตาม Excel แล้ว`,
+      'success'
+    );
   }catch(error){
     console.error(error);
     showStatus('นำเข้า PART/CODE ไม่สำเร็จ: '+(error.message||error),'error');
@@ -1473,8 +1330,8 @@ $('partDetails').addEventListener('change',e=>{
   }
 });
 
-$('searchInput').addEventListener('input',()=>{inventoryPage=1;renderInventory();});
-$('statusFilter').addEventListener('change',()=>{inventoryPage=1;renderInventory();});
+$('searchInput').addEventListener('input',renderInventory);
+$('statusFilter').addEventListener('change',renderInventory);
 $('refreshBtn').addEventListener('click',loadInventory);
 
 $('movementBtn').addEventListener('click',()=>openMovement('IN',null));
@@ -1492,8 +1349,8 @@ $('printQrBtn').addEventListener('click',printQR);
 $('exportBtn').addEventListener('click',exportInventory);
 $('exportHistoryBtn').addEventListener('click',exportHistory);
 
-$('historySearch').addEventListener('input',()=>{historyPage=1;renderAllHistory();});
-$('historyType').addEventListener('change',()=>{historyPage=1;renderAllHistory();});
+$('historySearch').addEventListener('input',renderAllHistory);
+$('historyType').addEventListener('change',renderAllHistory);
 
 // ==========================================
 // ORIGINAL IMPORT IN / OUT EVENTS
