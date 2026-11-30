@@ -30,6 +30,8 @@ button{cursor:pointer}
 .brand p{font-size:12px;color:#d4e2ee;margin:5px 0 0}
 .top-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .top-pill{font-size:11px;border:1px solid #ffffff44;background:#ffffff12;padding:7px 10px;border-radius:20px;color:#e8f2fa}
+.dashboard-link{text-decoration:none;background:#ffffff;color:var(--navy);border-color:#ffffff;font-weight:800}
+.dashboard-link:hover{background:#eaf3fb;color:var(--navy)}
 .container{padding:21px 16px 45px}
 .status{display:none;padding:12px 15px;border-radius:9px;margin-bottom:15px;font-size:13px;line-height:1.5;white-space:pre-line}
 .status.show{display:block}
@@ -126,7 +128,7 @@ tbody tr:hover{background:#f8fbfe}
 .form-grid,.two-col{grid-template-columns:1fr}
 .full{grid-column:auto}
 .detail-grid{grid-template-columns:1fr 1fr}
-.top-right{display:none}
+.top-right{display:flex;justify-content:flex-start}
 }
 @media print{
 body *{visibility:hidden!important}
@@ -149,6 +151,7 @@ body *{visibility:hidden!important}
     </div>
   </div>
   <div class="top-right">
+    <a class="top-pill dashboard-link" href="https://lopofpki.github.io/spare/spare-history.html" title="เปิด Spare Parts Dashboard">▦ DASHBOARD</a>
     <span class="top-pill">INVENTORY MANAGEMENT</span>
     <span class="top-pill" id="connectionLabel">กำลังเชื่อมต่อ...</span>
   </div>
