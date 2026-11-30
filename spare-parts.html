@@ -1347,6 +1347,28 @@ async function importMasterExcel(file){
   }
 }
 
+// ==========================================
+// UI EVENTS
+// ==========================================
+
+document.addEventListener('click',e=>{
+  const b=e.target.closest('[data-close]');
+  if(b) closeModal(b.dataset.close);
+
+  const a=e.target.closest('[data-action]');
+  if(a){
+    const no=a.dataset.part;
+    if(a.dataset.action==='detail') openPartByNo(no);
+    if(a.dataset.action==='qr') showQR(no);
+  }
+});
+
+$('partDetails').addEventListener('change',e=>{
+  if(e.target.id==='detailCodeSelect'){
+    renderSelectedCode(Number(e.target.value));
+  }
+});
+
 $('searchInput').addEventListener('input',renderInventory);
 $('statusFilter').addEventListener('change',renderInventory);
 $('refreshBtn').addEventListener('click',loadInventory);
