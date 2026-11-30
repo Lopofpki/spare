@@ -30,8 +30,6 @@ button{cursor:pointer}
 .brand p{font-size:12px;color:#d4e2ee;margin:5px 0 0}
 .top-right{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .top-pill{font-size:11px;border:1px solid #ffffff44;background:#ffffff12;padding:7px 10px;border-radius:20px;color:#e8f2fa}
-.dashboard-link{text-decoration:none;background:#ffffff;color:var(--navy);border-color:#ffffff;font-weight:800}
-.dashboard-link:hover{background:#eaf3fb;color:var(--navy)}
 .container{padding:21px 16px 45px}
 .status{display:none;padding:12px 15px;border-radius:9px;margin-bottom:15px;font-size:13px;line-height:1.5;white-space:pre-line}
 .status.show{display:block}
@@ -128,7 +126,7 @@ tbody tr:hover{background:#f8fbfe}
 .form-grid,.two-col{grid-template-columns:1fr}
 .full{grid-column:auto}
 .detail-grid{grid-template-columns:1fr 1fr}
-.top-right{display:flex;justify-content:flex-start}
+.top-right{display:none}
 }
 @media print{
 body *{visibility:hidden!important}
@@ -151,7 +149,6 @@ body *{visibility:hidden!important}
     </div>
   </div>
   <div class="top-right">
-    <a class="top-pill dashboard-link" href="https://lopofpki.github.io/spare/spare-history.html" title="เปิด Spare Parts Dashboard">▦ DASHBOARD</a>
     <span class="top-pill">INVENTORY MANAGEMENT</span>
     <span class="top-pill" id="connectionLabel">กำลังเชื่อมต่อ...</span>
   </div>
@@ -410,6 +407,8 @@ const $ = id => document.getElementById(id);
 
 let parts = [];
 let masterParts = [];
+let masterOrderByKey = new Map();
+let masterOrderByPart = new Map();
 let movements = [];
 let currentPart = null;
 let currentCodeRows = [];
@@ -518,7 +517,14 @@ function setConnection(ok,msg){
 }
 
 function sortParts(a,b){
-  return partNo(a).localeCompare(partNo(b),undefined,{numeric:true});
+  const noA=partNo(a);
+  const noB=partNo(b);
+  const keyA=noA+'|'+code(a);
+  const keyB=noB+'|'+code(b);
+  const orderA=masterOrderByKey.get(keyA) ?? masterOrderByPart.get(noA) ?? Number.MAX_SAFE_INTEGER;
+  const orderB=masterOrderByKey.get(keyB) ?? masterOrderByPart.get(noB) ?? Number.MAX_SAFE_INTEGER;
+  if(orderA!==orderB) return orderA-orderB;
+  return noA.localeCompare(noB,undefined,{numeric:true});
 }
 
 function findMasterById(id){
@@ -570,11 +576,25 @@ async function loadInventory(){
   try{
     const [inventoryRows,masterRows]=await Promise.all([
       fetchAllPages(()=>db.from(INVENTORY_VIEW).select('*').order('part_no',{ascending:true})),
-      fetchAllPages(()=>db.from(MASTER_TABLE).select('*').order('part_no',{ascending:true}).order('code',{ascending:true}))
+      fetchAllPages(()=>db.from(MASTER_TABLE).select('*').order('sort_order',{ascending:true,nullsFirst:false}).order('part_no',{ascending:true}).order('code',{ascending:true}))
     ]);
 
-    parts=inventoryRows.filter(p=>partNo(p)).sort(sortParts);
-    masterParts=masterRows.filter(p=>partNo(p));
+    masterParts=(masterRows||[]).filter(p=>partNo(p));
+    masterOrderByKey.clear();
+    masterOrderByPart.clear();
+
+    masterParts.forEach(p=>{
+      const no=partNo(p);
+      const c=code(p);
+      const order=(p.sort_order===null||p.sort_order===undefined||p.sort_order==='')?NaN:Number(p.sort_order);
+      if(!no||!Number.isFinite(order)) return;
+      masterOrderByKey.set(no+'|'+c,order);
+      if(!masterOrderByPart.has(no)||order<masterOrderByPart.get(no)){
+        masterOrderByPart.set(no,order);
+      }
+    });
+
+    parts=(inventoryRows||[]).filter(p=>partNo(p)).sort(sortParts);
     inventoryPage=1;
 
     renderInventory();
@@ -664,7 +684,7 @@ function updateStats(){
 
 function getCodeRows(no){
   return masterParts.filter(x=>partNo(x).toLowerCase()===String(no).toLowerCase())
-    .sort((a,b)=>code(a).localeCompare(code(b),undefined,{numeric:true}));
+    .sort(sortParts);
 }
 
 async function openPartByNo(no){
@@ -1331,7 +1351,8 @@ async function importMasterExcel(file){
       fileKeys.add(duplicateKey);
       validRows.push({
         rowNo,customer:lastCustomer,part_no:lastPartNo.trim(),code:codeValue.trim(),
-        part_name,standard:standardValue,standard_min
+        part_name,standard:standardValue,standard_min,
+        sort_order:rowNo
       });
     }
 
@@ -1340,43 +1361,85 @@ async function importMasterExcel(file){
     btn.textContent='กำลังตรวจสอบข้อมูลเดิม...';
     const existingKeys=await getExistingMasterKeys();
     const insertRows=[];
+    const updateRows=[];
     let duplicateCount=0;
+
     validRows.forEach(row=>{
       const key=row.part_no.toUpperCase()+'|'+row.code.toUpperCase();
-      if(existingKeys.has(key)){duplicateCount++;return;}
-      existingKeys.add(key);
-      insertRows.push({
-        customer:row.customer||null,part_no:row.part_no,code:row.code,
-        part_name:row.part_name||null,standard:row.standard||null,standard_min:row.standard_min
-      });
+      const data={
+        customer:row.customer||null,
+        part_no:row.part_no,
+        code:row.code,
+        part_name:row.part_name||null,
+        standard:row.standard||null,
+        standard_min:row.standard_min,
+        sort_order:row.sort_order
+      };
+
+      if(existingKeys.has(key)){
+        duplicateCount++;
+        updateRows.push(data);
+      }else{
+        existingKeys.add(key);
+        insertRows.push(data);
+      }
     });
 
-    if(!insertRows.length){
-      showStatus(`ไม่มีรายการใหม่ | ข้ามข้อมูลซ้ำ ${duplicateCount} รายการ | ข้อมูลผิดพลาด ${errors.length} แถว`,'info');
+    if(!insertRows.length&&!updateRows.length){
+      showStatus(`ไม่พบรายการที่นำเข้าได้ | ข้อมูลผิดพลาด ${errors.length} แถว`,'info');
       return;
     }
 
-    const preview=insertRows.slice(0,10).map((row,index)=>`${index+1}. ${row.part_no} | ${row.code} | ${row.part_name||'-'}`).join('\n');
-    const confirmText=`ตรวจสอบข้อมูลก่อนนำเข้า\n\nรายการใหม่: ${insertRows.length} รายการ\nข้อมูลซ้ำที่ข้าม: ${duplicateCount} รายการ\nข้อมูลผิดพลาด: ${errors.length} แถว\n\nตัวอย่างข้อมูล:\n${preview}\n\nยืนยันบันทึกลง spare_parts_master หรือไม่?`;
+    const preview=validRows.slice(0,10).map((row,index)=>`${index+1}. ${row.part_no} | ${row.code}`).join('\n');
+    const confirmText=`ตรวจสอบข้อมูลก่อนนำเข้า\n\nรายการใหม่: ${insertRows.length} รายการ\nรายการเดิมที่จะปรับข้อมูลและลำดับ: ${updateRows.length} รายการ\nข้อมูลผิดพลาด: ${errors.length} แถว\n\nตัวอย่างข้อมูลตามลำดับ Excel:\n${preview}\n\nยืนยันนำเข้าและจัดลำดับตาม Excel หรือไม่?`;
     if(!window.confirm(confirmText)) return;
 
-    btn.textContent='กำลังบันทึกข้อมูล...';
+    btn.textContent='กำลังปรับลำดับข้อมูลเดิม...';
+    let updated=0;
     let inserted=0;
     const saveErrors=[];
+    const updateBatchSize=20;
+
+    for(let i=0;i<updateRows.length;i+=updateBatchSize){
+      const batch=updateRows.slice(i,i+updateBatchSize);
+      const results=await Promise.all(batch.map(row=>
+        db.from(MASTER_TABLE)
+          .update({
+            customer:row.customer,
+            part_name:row.part_name,
+            standard:row.standard,
+            standard_min:row.standard_min,
+            sort_order:row.sort_order
+          })
+          .eq('part_no',row.part_no)
+          .eq('code',row.code)
+      ));
+
+      results.forEach((result,index)=>{
+        if(result.error){
+          saveErrors.push(`ปรับ ${batch[index].part_no} / ${batch[index].code}: ${result.error.message}`);
+        }else{
+          updated++;
+        }
+      });
+      btn.textContent=`กำลังปรับลำดับข้อมูลเดิม... ${Math.min(i+batch.length,updateRows.length)}/${updateRows.length}`;
+    }
+
+    btn.textContent='กำลังเพิ่ม PART / CODE ใหม่...';
     const batchSize=100;
     for(let i=0;i<insertRows.length;i+=batchSize){
       const batch=insertRows.slice(i,i+batchSize);
       const batchNo=Math.floor(i/batchSize)+1;
       const {error}=await db.from(MASTER_TABLE).insert(batch);
-      if(error) saveErrors.push(`ชุด ${batchNo} (${batch.length} รายการ): ${error.message}`);
+      if(error) saveErrors.push(`เพิ่มข้อมูลชุด ${batchNo} (${batch.length} รายการ): ${error.message}`);
       else inserted+=batch.length;
-      btn.textContent=`กำลังบันทึกข้อมูล... ${Math.min(i+batch.length,insertRows.length)}/${insertRows.length}`;
+      btn.textContent=`กำลังบันทึกข้อมูลใหม่... ${Math.min(i+batch.length,insertRows.length)}/${insertRows.length}`;
     }
 
     await loadInventory();
-    let message=`นำเข้าสำเร็จ ${inserted}/${insertRows.length} รายการ | ข้ามข้อมูลซ้ำ ${duplicateCount} รายการ`;
+    let message=`เพิ่มใหม่ ${inserted} รายการ | อัปเดตข้อมูลและลำดับเดิม ${updated} รายการ | เรียงตาม Excel แล้ว`;
     if(errors.length) message+=` | ข้อมูลผิดพลาด ${errors.length} แถว: ${errors.slice(0,5).join(' / ')}`;
-    if(saveErrors.length) message+=` | บันทึกไม่สำเร็จ ${saveErrors.length} ชุด: ${saveErrors.slice(0,3).join(' / ')}`;
+    if(saveErrors.length) message+=` | มีข้อผิดพลาด ${saveErrors.length} รายการ: ${saveErrors.slice(0,3).join(' / ')}`;
     showStatus(message,(errors.length||saveErrors.length)?'info':'success');
   }catch(error){
     console.error(error);
