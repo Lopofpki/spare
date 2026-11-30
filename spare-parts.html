@@ -1215,87 +1215,98 @@ async function importMasterExcel(file){
     const buffer=await file.arrayBuffer();
     const workbook=XLSX.read(buffer,{type:'array',cellDates:true});
     const sheet=workbook.Sheets[workbook.SheetNames[0]];
-
     if(!sheet) throw new Error('ไม่พบ Sheet ในไฟล์ Excel');
 
-    const sourceRows=XLSX.utils.sheet_to_json(sheet,{defval:'',raw:false});
-    if(!sourceRows.length) throw new Error('ไม่พบข้อมูลในไฟล์ Excel');
-
-    const errors=[];
-    const validRows=[];
-    const fileKeys=new Set();
-
-    sourceRows.forEach((raw,index)=>{
-      const row={};
-      Object.keys(raw).forEach(key=>row[masterExcelKey(key)]=raw[key]);
-
-      const rowNo=index+2;
-      const customerValue=masterExcelCell(row,['Customer','Customer Name']);
-      const part_no=masterExcelCell(row,['Part No','Part Number','part_no']);
-      const codeValue=masterExcelCell(row,['CODE','Part Code']);
-      const part_name=masterExcelCell(row,['Part Name','Name']);
-      const standardValue=masterExcelCell(row,['Standard']);
-      const standardMinValue=masterExcelCell(row,['Standard Min','Standard Minimum','standard_min','Min','Min Stock','Minimum Stock']);
-
-      const standard_min=standardMinValue===''?0:Number(standardMinValue);
-
-      if(!part_no){
-        errors.push(`แถว ${rowNo}: ไม่มี Part No`);
-        return;
-      }
-
-      if(!Number.isInteger(standard_min)||standard_min<0){
-        errors.push(`แถว ${rowNo}: Standard Min ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป`);
-        return;
-      }
-
-      const duplicateKey=part_no.trim().toUpperCase()+'|'+codeValue.trim().toUpperCase();
-
-      if(fileKeys.has(duplicateKey)){
-        errors.push(`แถว ${rowNo}: PART NO + CODE ซ้ำกันในไฟล์`);
-        return;
-      }
-
-      fileKeys.add(duplicateKey);
-
-      validRows.push({
-        rowNo,
-        customer:customerValue,
-        part_no:part_no.trim(),
-        code:codeValue.trim(),
-        part_name,
-        standard:standardValue,
-        standard_min
-      });
+    // อ่านเป็น Array เพื่อรองรับแถวที่เว้น Part No / Customer ไว้ในแถวต่อเนื่อง
+    const matrix=XLSX.utils.sheet_to_json(sheet,{
+      header:1,defval:'',raw:false,blankrows:true
     });
+    if(!matrix.length) throw new Error('ไม่พบข้อมูลในไฟล์ Excel');
 
-    if(!validRows.length){
-      throw new Error('ไม่มีข้อมูลที่ถูกต้อง\n'+errors.slice(0,10).join('\n'));
+    const normalize=value=>String(value??'').replace(/^\uFEFF/,'').trim().toLowerCase().replace(/[\s_-]/g,'');
+    const headers=matrix[0].map(normalize);
+    const findColumn=names=>{
+      for(const name of names){
+        const index=headers.indexOf(normalize(name));
+        if(index!==-1) return index;
+      }
+      return -1;
+    };
+    const col={
+      customer:findColumn(['Customer','Customer Name']),
+      partNo:findColumn(['Part No','Part Number','part_no']),
+      code:findColumn(['CODE','Part Code']),
+      partName:findColumn(['Part Name','Name']),
+      standard:findColumn(['Standard']),
+      min:findColumn(['Standard Min','Standard Minimum','standard_min','Min','Min Stock','Minimum Stock'])
+    };
+    if(col.partNo===-1||col.code===-1) throw new Error('ไม่พบหัวคอลัมน์ Part No หรือ CODE กรุณาตรวจสอบแถวหัวตาราง');
+
+    const cell=(row,index)=>index<0?'':String(row[index]??'').trim();
+    const errors=[],validRows=[],fileKeys=new Set();
+    let lastCustomer='',lastPartNo='';
+
+    for(let index=1;index<matrix.length;index++){
+      const row=matrix[index]||[];
+      const rowNo=index+1;
+      if(!row.some(value=>String(value??'').trim()!=='')) continue;
+
+      const customerCell=cell(row,col.customer);
+      const partNoCell=cell(row,col.partNo);
+      const codeValue=cell(row,col.code);
+      const part_name=cell(row,col.partName);
+      const standardValue=cell(row,col.standard);
+      const standardMinValue=cell(row,col.min);
+
+      // ใช้ Customer และ Part No ล่าสุดกับแถว CODE ที่เว้นช่องว่างไว้
+      if(customerCell) lastCustomer=customerCell;
+      if(partNoCell) lastPartNo=partNoCell;
+
+      if(!codeValue){
+        const meaningful=[customerCell,partNoCell,part_name,standardValue,standardMinValue].some(value=>value!=='');
+        if(meaningful) errors.push(`แถว ${rowNo}: ไม่มี CODE`);
+        continue;
+      }
+      if(!lastPartNo){
+        errors.push(`แถว ${rowNo}: ไม่มี Part No และไม่มี Part No จากแถวก่อนหน้า`);
+        continue;
+      }
+
+      let standard_min=0;
+      if(standardMinValue!==''){
+        const parsed=Number(standardMinValue.replace(/,/g,''));
+        if(!Number.isInteger(parsed)||parsed<0){
+          errors.push(`แถว ${rowNo}: Standard Min ต้องเป็นจำนวนเต็มตั้งแต่ 0 ขึ้นไป`);
+          continue;
+        }
+        standard_min=parsed;
+      }
+
+      const duplicateKey=lastPartNo.toUpperCase()+'|'+codeValue.toUpperCase();
+      if(fileKeys.has(duplicateKey)){
+        errors.push(`แถว ${rowNo}: PART NO + CODE ซ้ำกันในไฟล์ (${lastPartNo} | ${codeValue})`);
+        continue;
+      }
+      fileKeys.add(duplicateKey);
+      validRows.push({
+        rowNo,customer:lastCustomer,part_no:lastPartNo.trim(),code:codeValue.trim(),
+        part_name,standard:standardValue,standard_min
+      });
     }
+
+    if(!validRows.length) throw new Error('ไม่พบรายการ CODE ที่ถูกต้องในไฟล์\n'+errors.slice(0,10).join('\n'));
 
     btn.textContent='กำลังตรวจสอบข้อมูลเดิม...';
     const existingKeys=await getExistingMasterKeys();
-
     const insertRows=[];
     let duplicateCount=0;
-
     validRows.forEach(row=>{
       const key=row.part_no.toUpperCase()+'|'+row.code.toUpperCase();
-
-      if(existingKeys.has(key)){
-        duplicateCount++;
-        return;
-      }
-
+      if(existingKeys.has(key)){duplicateCount++;return;}
       existingKeys.add(key);
-
       insertRows.push({
-        customer:row.customer||null,
-        part_no:row.part_no,
-        code:row.code,
-        part_name:row.part_name||null,
-        standard:row.standard||null,
-        standard_min:row.standard_min
+        customer:row.customer||null,part_no:row.part_no,code:row.code,
+        part_name:row.part_name||null,standard:row.standard||null,standard_min:row.standard_min
       });
     });
 
@@ -1304,45 +1315,28 @@ async function importMasterExcel(file){
       return;
     }
 
-    const preview=insertRows.slice(0,10).map((row,index)=>
-      `${index+1}. ${row.part_no} | ${row.code||'-'} | ${row.part_name||'-'}`
-    ).join('\n');
-
-    const confirmText=
-      `ตรวจสอบข้อมูลก่อนนำเข้า\n\n`+
-      `รายการใหม่: ${insertRows.length} รายการ\n`+
-      `ข้อมูลซ้ำที่ข้าม: ${duplicateCount} รายการ\n`+
-      `ข้อมูลผิดพลาด: ${errors.length} แถว\n\n`+
-      `ตัวอย่างข้อมูล:\n${preview}\n\n`+
-      `ยืนยันบันทึกลง spare_parts_master หรือไม่?`;
-
+    const preview=insertRows.slice(0,10).map((row,index)=>`${index+1}. ${row.part_no} | ${row.code} | ${row.part_name||'-'}`).join('\n');
+    const confirmText=`ตรวจสอบข้อมูลก่อนนำเข้า\n\nรายการใหม่: ${insertRows.length} รายการ\nข้อมูลซ้ำที่ข้าม: ${duplicateCount} รายการ\nข้อมูลผิดพลาด: ${errors.length} แถว\n\nตัวอย่างข้อมูล:\n${preview}\n\nยืนยันบันทึกลง spare_parts_master หรือไม่?`;
     if(!window.confirm(confirmText)) return;
 
     btn.textContent='กำลังบันทึกข้อมูล...';
-
     let inserted=0;
-
-    for(let i=0;i<insertRows.length;i+=100){
-      const batch=insertRows.slice(i,i+100);
+    const saveErrors=[];
+    const batchSize=100;
+    for(let i=0;i<insertRows.length;i+=batchSize){
+      const batch=insertRows.slice(i,i+batchSize);
+      const batchNo=Math.floor(i/batchSize)+1;
       const {error}=await db.from(MASTER_TABLE).insert(batch);
-
-      if(error){
-        throw new Error(`บันทึกชุดที่ ${Math.floor(i/100)+1} ไม่สำเร็จ: ${error.message}`);
-      }
-
-      inserted+=batch.length;
+      if(error) saveErrors.push(`ชุด ${batchNo} (${batch.length} รายการ): ${error.message}`);
+      else inserted+=batch.length;
+      btn.textContent=`กำลังบันทึกข้อมูล... ${Math.min(i+batch.length,insertRows.length)}/${insertRows.length}`;
     }
 
     await loadInventory();
-
-    let message=`นำเข้า PART/CODE สำเร็จ ${inserted} รายการ | ข้ามข้อมูลซ้ำ ${duplicateCount} รายการ`;
-
-    if(errors.length){
-      message+=` | ข้อมูลผิดพลาด ${errors.length} แถว: ${errors.slice(0,5).join(' / ')}`;
-    }
-
-    showStatus(message,errors.length?'info':'success');
-
+    let message=`นำเข้าสำเร็จ ${inserted}/${insertRows.length} รายการ | ข้ามข้อมูลซ้ำ ${duplicateCount} รายการ`;
+    if(errors.length) message+=` | ข้อมูลผิดพลาด ${errors.length} แถว: ${errors.slice(0,5).join(' / ')}`;
+    if(saveErrors.length) message+=` | บันทึกไม่สำเร็จ ${saveErrors.length} ชุด: ${saveErrors.slice(0,3).join(' / ')}`;
+    showStatus(message,(errors.length||saveErrors.length)?'info':'success');
   }catch(error){
     console.error(error);
     showStatus('นำเข้า PART/CODE ไม่สำเร็จ: '+(error.message||error),'error');
@@ -1352,28 +1346,6 @@ async function importMasterExcel(file){
     $('importMasterFile').value='';
   }
 }
-
-// ==========================================
-// UI EVENTS
-// ==========================================
-
-document.addEventListener('click',e=>{
-  const b=e.target.closest('[data-close]');
-  if(b) closeModal(b.dataset.close);
-
-  const a=e.target.closest('[data-action]');
-  if(a){
-    const no=a.dataset.part;
-    if(a.dataset.action==='detail') openPartByNo(no);
-    if(a.dataset.action==='qr') showQR(no);
-  }
-});
-
-$('partDetails').addEventListener('change',e=>{
-  if(e.target.id==='detailCodeSelect'){
-    renderSelectedCode(Number(e.target.value));
-  }
-});
 
 $('searchInput').addEventListener('input',renderInventory);
 $('statusFilter').addEventListener('change',renderInventory);
