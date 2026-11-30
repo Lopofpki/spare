@@ -134,6 +134,7 @@ body *{visibility:hidden!important}
 .qr-paper{position:absolute;left:20px;top:20px;border:0!important}
 .modal{background:#fff!important}
 }
+.pagination{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;padding:12px 0}.pagination button{border:1px solid var(--line);background:#fff;color:var(--navy);border-radius:7px;padding:7px 12px;font-size:12px}.pagination button:disabled{opacity:.4;cursor:not-allowed}.pagination .page-info{font-size:12px;color:var(--muted);margin-right:auto}
 </style>
 </head>
 
@@ -239,6 +240,7 @@ body *{visibility:hidden!important}
     <span id="resultCount">0 รายการ</span>
     <span>ยอดคงเหลือคำนวณจากประวัติ IN/OUT</span>
   </div>
+  <div id="inventoryPager" class="pagination"></div>
 </section>
 </section>
 
@@ -410,6 +412,9 @@ let currentPart = null;
 let currentCodeRows = [];
 let selectedCodePart = null;
 let currentQRUrl = '';
+const PAGE_SIZE = 100;
+let inventoryPage = 1;
+let historyPage = 1;
 
 /*
   แยกจาก Part Data เดิม:
@@ -525,22 +530,49 @@ function findInventoryPart(no){
 // LOAD INVENTORY + NEW MASTER DATA
 // ==========================================
 
+// โหลดข้อมูลจาก Supabase เป็นช่วง ๆ เพื่อไม่ติดเพดาน 1,000 แถวต่อคำขอ
+async function fetchAllPages(buildQuery,pageSize=1000){
+  const all=[];
+  for(let from=0;;from+=pageSize){
+    const {data,error}=await buildQuery().range(from,from+pageSize-1);
+    if(error) throw error;
+    const rows=data||[];
+    all.push(...rows);
+    if(rows.length<pageSize) break;
+  }
+  return all;
+}
+
+function renderPager(elementId,total,page,onChange){
+  const el=$(elementId);
+  if(!el) return;
+  const pages=Math.max(1,Math.ceil(total/PAGE_SIZE));
+  if(total<=PAGE_SIZE){el.innerHTML='';return;}
+  el.innerHTML=`<span class="page-info">หน้า ${page.toLocaleString()} / ${pages.toLocaleString()} · ${total.toLocaleString()} รายการ</span>
+    <button type="button" data-pager="first" ${page<=1?'disabled':''}>หน้าแรก</button>
+    <button type="button" data-pager="prev" ${page<=1?'disabled':''}>ก่อนหน้า</button>
+    <button type="button" data-pager="next" ${page>=pages?'disabled':''}>ถัดไป</button>
+    <button type="button" data-pager="last" ${page>=pages?'disabled':''}>หน้าสุดท้าย</button>`;
+  el.querySelectorAll('button[data-pager]').forEach(btn=>btn.addEventListener('click',()=>{
+    const action=btn.dataset.pager;
+    onChange(action==='first'?1:action==='prev'?page-1:action==='next'?page+1:pages);
+  }));
+}
+
 async function loadInventory(){
   hideStatus();
   $('loadLabel').textContent='กำลังโหลดข้อมูล...';
   setConnection(false,'กำลังเชื่อมต่อ...');
 
   try{
-    const [inventoryResult,masterResult]=await Promise.all([
-      db.from(INVENTORY_VIEW).select('*').order('part_no',{ascending:true}),
-      db.from(MASTER_TABLE).select('*').order('part_no',{ascending:true})
+    const [inventoryRows,masterRows]=await Promise.all([
+      fetchAllPages(()=>db.from(INVENTORY_VIEW).select('*').order('part_no',{ascending:true})),
+      fetchAllPages(()=>db.from(MASTER_TABLE).select('*').order('part_no',{ascending:true}).order('code',{ascending:true}))
     ]);
 
-    if(inventoryResult.error) throw inventoryResult.error;
-    if(masterResult.error) throw masterResult.error;
-
-    parts=(inventoryResult.data||[]).filter(p=>partNo(p)).sort(sortParts);
-    masterParts=(masterResult.data||[]).filter(p=>partNo(p));
+    parts=inventoryRows.filter(p=>partNo(p)).sort(sortParts);
+    masterParts=masterRows.filter(p=>partNo(p));
+    inventoryPage=1;
 
     renderInventory();
     updateStats();
@@ -577,12 +609,15 @@ function renderInventory(){
     return hay.includes(q)&&(f==='ALL'||state(p).text===f);
   });
 
-  $('inventoryBody').innerHTML=list.length?list.map((p,i)=>{
+  const pages=Math.max(1,Math.ceil(list.length/PAGE_SIZE));
+  inventoryPage=Math.min(inventoryPage,pages);
+  const pageRows=list.slice((inventoryPage-1)*PAGE_SIZE,inventoryPage*PAGE_SIZE);
+  $('inventoryBody').innerHTML=list.length?pageRows.map((p,i)=>{
     const st=state(p);
     const std=standard(p);
     return `
       <tr>
-        <td>${i+1}</td>
+        <td>${(inventoryPage-1)*PAGE_SIZE+i+1}</td>
         <td>${esc(customer(p)||'-')}</td>
         <td><span class="partno">${esc(partNo(p))}</span></td>
         <td>${esc(code(p)||'-')}</td>
@@ -602,7 +637,8 @@ function renderInventory(){
       </tr>`;
   }).join(''):'<tr><td colspan="12" class="empty">ไม่พบข้อมูล PART</td></tr>';
 
-  $('resultCount').textContent=`แสดง ${list.length.toLocaleString()} จาก ${parts.length.toLocaleString()} PART`;
+  $('resultCount').textContent=`แสดง ${pageRows.length.toLocaleString()} รายการในหน้านี้ จาก ${list.length.toLocaleString()} รายการที่ค้นพบ / ทั้งหมด ${parts.length.toLocaleString()} PART`;
+  renderPager('inventoryPager',list.length,inventoryPage,p=>{inventoryPage=p;renderInventory();});
 }
 
 function updateStats(){
@@ -827,16 +863,13 @@ async function saveMovement(){
 // ==========================================
 
 async function fetchMovements(part=null){
-  let query=db.from(MOVEMENT_TABLE).select('*')
-    .order('movement_date',{ascending:false})
-    .order('created_at',{ascending:false})
-    .limit(2000);
-
-  if(part) query=query.eq('part_no',part);
-
-  const {data,error}=await query;
-  if(error) throw error;
-  return data||[];
+  return await fetchAllPages(()=>{
+    let query=db.from(MOVEMENT_TABLE).select('*')
+      .order('movement_date',{ascending:false})
+      .order('created_at',{ascending:false});
+    if(part) query=query.eq('part_no',part);
+    return query;
+  });
 }
 
 function getMasterForPart(no){
@@ -865,6 +898,7 @@ async function openAllHistory(){
 
   try{
     movements=await fetchMovements();
+    historyPage=1;
     renderAllHistory();
   }catch(err){
     showStatus('โหลดประวัติไม่สำเร็จ: '+err.message,'error');
@@ -881,7 +915,10 @@ function renderAllHistory(){
       [m.part_no,m.remark,code(master),partName(master)].join(' ').toLowerCase().includes(q);
   });
 
-  $('allHistoryBody').innerHTML=list.length?list.map(m=>{
+  const pages=Math.max(1,Math.ceil(list.length/PAGE_SIZE));
+  historyPage=Math.min(historyPage,pages);
+  const pageRows=list.slice((historyPage-1)*PAGE_SIZE,historyPage*PAGE_SIZE);
+  $('allHistoryBody').innerHTML=list.length?pageRows.map(m=>{
     const master=getMasterForPart(m.part_no);
     return `
       <tr>
@@ -896,7 +933,8 @@ function renderAllHistory(){
       </tr>`;
   }).join(''):'<tr><td colspan="8" class="empty">ไม่พบประวัติ</td></tr>';
 
-  $('historyCount').textContent=`แสดง ${list.length.toLocaleString()} รายการ (โหลดล่าสุดไม่เกิน 2,000 รายการ)`;
+  $('historyCount').textContent=`แสดง ${pageRows.length.toLocaleString()} รายการในหน้านี้ จากทั้งหมด ${list.length.toLocaleString()} รายการ`;
+  renderPager('historyPager',list.length,historyPage,p=>{historyPage=p;renderAllHistory();});
 }
 
 // ==========================================
@@ -1369,8 +1407,8 @@ $('partDetails').addEventListener('change',e=>{
   }
 });
 
-$('searchInput').addEventListener('input',renderInventory);
-$('statusFilter').addEventListener('change',renderInventory);
+$('searchInput').addEventListener('input',()=>{inventoryPage=1;renderInventory();});
+$('statusFilter').addEventListener('change',()=>{inventoryPage=1;renderInventory();});
 $('refreshBtn').addEventListener('click',loadInventory);
 
 $('movementBtn').addEventListener('click',()=>openMovement('IN',null));
@@ -1388,8 +1426,8 @@ $('printQrBtn').addEventListener('click',printQR);
 $('exportBtn').addEventListener('click',exportInventory);
 $('exportHistoryBtn').addEventListener('click',exportHistory);
 
-$('historySearch').addEventListener('input',renderAllHistory);
-$('historyType').addEventListener('change',renderAllHistory);
+$('historySearch').addEventListener('input',()=>{historyPage=1;renderAllHistory();});
+$('historyType').addEventListener('change',()=>{historyPage=1;renderAllHistory();});
 
 // ==========================================
 // ORIGINAL IMPORT IN / OUT EVENTS
