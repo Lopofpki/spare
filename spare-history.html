@@ -3,695 +3,1008 @@
 <html lang="th">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>TNC | Spare Parts History & Analytics</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Spare Parts History | TNC</title>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
 
 <style>
 :root{
- --navy:#142d47;--navy2:#20496d;--blue:#2879b9;
- --green:#15966a;--red:#d94d55;--orange:#d99432;
- --purple:#7966b4;--bg:#f3f6fa;--white:#fff;
- --text:#263b50;--muted:#8190a0;--line:#e5ebf1;
- --shadow:0 5px 22px rgba(22,48,73,.055);
+  --bg:#f4f6fa;
+  --card:#ffffff;
+  --text:#172033;
+  --muted:#7b8496;
+  --line:#e8ecf2;
+  --blue:#2563eb;
+  --green:#16a36a;
+  --red:#e34d59;
+  --orange:#e99a28;
+  --shadow:0 4px 18px rgba(20,35,70,.06);
 }
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font-family:"Segoe UI",Tahoma,sans-serif}
+body{
+  margin:0;
+  font-family:Arial,"Noto Sans Thai",sans-serif;
+  background:var(--bg);
+  color:var(--text);
+}
 button,input,select{font:inherit}
 button{cursor:pointer}
-.topbar{background:linear-gradient(115deg,var(--navy),var(--navy2));color:#fff;padding:17px 28px;box-shadow:0 3px 15px #142d4720}
-.topbar-inner{max-width:1600px;margin:auto;display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap}
-.brand{display:flex;align-items:center;gap:13px}
-.brand-icon{width:43px;height:43px;border-radius:11px;background:#ffffff18;border:1px solid #ffffff30;display:grid;place-items:center;font-size:22px}
-.brand h1{font-size:18px;margin:0;letter-spacing:.3px}
-.brand p{font-size:11px;margin:5px 0 0;opacity:.75}
-.top-actions{display:flex;gap:8px;flex-wrap:wrap}
-.btn{border:0;border-radius:7px;padding:9px 13px;font-size:11px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
-.btn:hover{filter:brightness(.96);transform:translateY(-1px)}
-.btn-white{background:#fff;color:var(--navy)}
-.btn-green{background:var(--green);color:#fff}
-.btn-blue{background:var(--blue);color:#fff}
-.btn-dark{background:var(--navy);color:#fff}
-.btn-gray{background:#edf1f5;color:#45596c}
-.btn-red{background:#fff0f0;color:var(--red)}
-.btn-sm{padding:6px 9px;font-size:10px}
-.container{max-width:1600px;margin:24px auto;padding:0 24px 45px}
-.welcome{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;flex-wrap:wrap;margin-bottom:18px}
-.welcome h2{font-size:23px;color:var(--navy);margin:0}
-.welcome p{font-size:12px;color:var(--muted);margin:6px 0 0}
-.updated{font-size:11px;color:var(--muted)}
-.statusline{display:flex;align-items:center;gap:7px;font-size:11px;color:var(--green);font-weight:650}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--green);display:inline-block}
-.dot.error{background:var(--red)}
-.panel,.kpi,.chart-card{background:#fff;border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
-.filter-panel{padding:17px 19px;margin-bottom:17px}
-.section-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:13px}
-.section-head h3,.chart-head h3,.panel-head h3{margin:0;color:var(--navy);font-size:13px}
-.section-head span{font-size:10px;color:var(--muted);font-weight:700;letter-spacing:.5px}
-.period-buttons{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-.period-btn{border:1px solid var(--line);background:#fff;color:#586b7e;border-radius:6px;padding:7px 11px;font-size:10px;font-weight:650}
-.period-btn.active{background:var(--navy);color:#fff;border-color:var(--navy)}
-.date-row{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap}
-.field{min-width:145px}
-.field label{display:block;font-size:10px;color:#65788b;margin-bottom:5px;font-weight:650}
-.field input{height:36px;border:1px solid #dbe3eb;border-radius:6px;padding:0 9px;font-size:11px;outline:none}
-.field input:focus,.search input:focus,.search select:focus{border-color:var(--blue)}
-.period-summary{margin-left:auto;color:var(--muted);font-size:10px;align-self:center}
-.kpi-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:13px;margin-bottom:17px}
-.kpi{padding:17px;position:relative;overflow:hidden}
-.kpi:before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--blue)}
-.kpi.green:before{background:var(--green)}
-.kpi.red:before{background:var(--red)}
-.kpi.purple:before{background:var(--purple)}
-.kpi-label{font-size:11px;color:#748598;font-weight:650}
-.kpi-value{font-size:27px;font-weight:800;color:var(--navy);margin-top:10px;font-variant-numeric:tabular-nums}
-.kpi-sub{font-size:10px;color:#9aa6b2;margin-top:4px}
-.chart-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:14px;margin-bottom:17px}
-.chart-card{padding:17px;min-width:0}
-.chart-head{display:flex;justify-content:space-between;gap:10px;margin-bottom:13px}
-.chart-head p{font-size:10px;color:var(--muted);margin:5px 0 0}
-.chart-badge{font-size:10px;background:#f0f5fa;color:#61768b;padding:5px 8px;border-radius:5px;white-space:nowrap}
-.chart-box{height:250px;position:relative}
-.panel{overflow:hidden;margin-bottom:17px}
-.panel-head{padding:15px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.panel-head p{font-size:10px;color:var(--muted);margin:5px 0 0}
-.search{display:flex;gap:7px;flex-wrap:wrap}
-.search input,.search select{height:35px;border:1px solid #dbe3eb;border-radius:6px;padding:0 10px;font-size:11px;outline:none;background:#fff}
-.search input{width:280px;max-width:100%}
-.search select{min-width:120px}
-.table-wrap{overflow:auto}
-table{width:100%;border-collapse:collapse;min-width:1120px}
-thead{background:#f4f7fa}
-th{padding:12px 10px;text-align:left;color:#63778b;font-size:10px;white-space:nowrap;border-bottom:1px solid var(--line)}
-td{padding:11px 10px;font-size:10px;border-bottom:1px solid #edf1f5;vertical-align:middle}
-tbody tr:hover{background:#f8fbfe}
-.part-no{font-weight:750;color:var(--navy)}
-.qty{font-weight:750;font-variant-numeric:tabular-nums}
-.tag{display:inline-flex;align-items:center;padding:4px 7px;border-radius:5px;font-size:9px;font-weight:800;white-space:nowrap}
-.tag-in{background:#e6f6ef;color:#12845d}
-.tag-out{background:#fff0f0;color:#c94049}
-.tag-old{background:#f0edfa;color:#7057aa}
-.tag-legacy{background:#eef2f6;color:#65778a}
-.remark{max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.empty{text-align:center;padding:35px;color:var(--muted)}
-.empty strong{display:block;color:var(--navy);margin-bottom:5px}
-.table-footer{padding:12px 17px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
-.page-info{font-size:10px;color:var(--muted)}
-.pagination{display:flex;gap:4px}
-.pagination button{height:29px;min-width:29px;border:1px solid var(--line);border-radius:5px;background:#fff;font-size:10px}
-.pagination button.active{background:var(--navy);color:#fff;border-color:var(--navy)}
+.topbar{
+  background:#fff;
+  border-bottom:1px solid var(--line);
+  padding:17px 24px;
+  display:flex;
+  justify-content:space-between;
+  align-items:center;
+  gap:15px;
+  flex-wrap:wrap;
+}
+.brand{display:flex;align-items:center;gap:12px}
+.logo{
+  width:42px;height:42px;border-radius:12px;
+  background:#eaf1ff;color:var(--blue);
+  display:grid;place-items:center;font-size:21px;font-weight:bold;
+}
+.brand h1{font-size:19px;margin:0}
+.brand p{font-size:12px;color:var(--muted);margin:4px 0 0}
+.top-actions{display:flex;gap:9px;flex-wrap:wrap}
+.btn{
+  border:1px solid var(--line);
+  background:#fff;color:var(--text);
+  border-radius:9px;padding:10px 14px;
+  font-weight:600;font-size:13px;
+}
+.btn:hover{background:#f7f9fc}
+.btn.primary{background:var(--blue);color:#fff;border-color:var(--blue)}
+.btn.primary:hover{background:#1d4ed8}
+.btn.green{background:var(--green);color:#fff;border-color:var(--green)}
+.container{max-width:1500px;margin:auto;padding:24px}
+.page-title{
+  display:flex;justify-content:space-between;align-items:end;
+  gap:12px;flex-wrap:wrap;margin-bottom:18px;
+}
+.page-title h2{font-size:23px;margin:0}
+.page-title p{font-size:13px;color:var(--muted);margin:6px 0 0}
+.kpis{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  gap:15px;margin-bottom:18px;
+}
+.kpi{
+  background:var(--card);border:1px solid var(--line);
+  border-radius:14px;padding:19px;box-shadow:var(--shadow);
+}
+.kpi-head{display:flex;justify-content:space-between;align-items:center}
+.kpi-label{font-size:13px;color:var(--muted);font-weight:600}
+.kpi-icon{
+  width:36px;height:36px;border-radius:10px;
+  display:grid;place-items:center;font-size:17px;
+}
+.kpi-value{font-size:29px;font-weight:800;margin-top:13px}
+.kpi-sub{font-size:11px;color:var(--muted);margin-top:5px}
+.kpi.in .kpi-icon{background:#e7f8ef;color:var(--green)}
+.kpi.out .kpi-icon{background:#fff0f0;color:var(--red)}
+.kpi.parts .kpi-icon{background:#eaf1ff;color:var(--blue)}
+.kpi.records .kpi-icon{background:#fff5e7;color:var(--orange)}
+.panel{
+  background:#fff;border:1px solid var(--line);
+  border-radius:14px;padding:19px;
+  box-shadow:var(--shadow);margin-bottom:18px;
+}
+.panel-title{
+  display:flex;justify-content:space-between;
+  align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:16px;
+}
+.panel-title h3{font-size:15px;margin:0}
+.panel-title small{color:var(--muted);font-size:11px}
+.filters{
+  display:grid;
+  grid-template-columns:1.5fr 1fr 1fr 1fr auto;
+  gap:10px;align-items:end;
+}
+.field label{
+  display:block;font-size:11px;color:var(--muted);
+  font-weight:700;margin-bottom:6px;
+}
+.field input,.field select{
+  width:100%;height:40px;border:1px solid var(--line);
+  border-radius:8px;padding:0 11px;background:#fff;
+  color:var(--text);outline:none;
+}
+.field input:focus,.field select:focus{border-color:var(--blue)}
+.filter-actions{display:flex;gap:7px}
+.charts{
+  display:grid;grid-template-columns:1.4fr 1fr;
+  gap:18px;margin-bottom:18px;
+}
+.chart-box{height:260px;position:relative}
+.table-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;min-width:950px}
+th{
+  text-align:left;background:#f8f9fc;
+  color:#687386;font-size:11px;font-weight:700;
+  padding:13px 12px;white-space:nowrap;
+  border-bottom:1px solid var(--line);
+}
+td{
+  padding:13px 12px;border-bottom:1px solid #f0f2f6;
+  font-size:12px;white-space:nowrap;
+}
+tbody tr:hover{background:#fafcff}
+.type{
+  display:inline-flex;align-items:center;justify-content:center;
+  min-width:48px;padding:5px 9px;border-radius:6px;
+  font-size:11px;font-weight:800;
+}
+.type.IN{background:#e7f8ef;color:#138653}
+.type.OUT{background:#fff0f0;color:#d83e4b}
+.qty-in{color:var(--green);font-weight:800}
+.qty-out{color:var(--red);font-weight:800}
+.view-btn{
+  border:1px solid #dce5f7;background:#f4f7ff;
+  color:var(--blue);border-radius:7px;padding:6px 10px;
+  font-size:11px;font-weight:700;
+}
+.empty{
+  text-align:center;padding:45px 15px!important;
+  color:var(--muted);
+}
+.table-footer{
+  display:flex;justify-content:space-between;align-items:center;
+  gap:10px;flex-wrap:wrap;margin-top:15px;
+}
+.table-footer small{color:var(--muted)}
+.pagination{display:flex;gap:6px;align-items:center}
+.pagination button{
+  border:1px solid var(--line);background:#fff;
+  border-radius:7px;padding:7px 11px;font-size:12px;
+}
 .pagination button:disabled{opacity:.35;cursor:not-allowed}
-.page-size{height:29px;border:1px solid var(--line);border-radius:5px;font-size:10px;padding:0 6px}
-.modal-backdrop{display:none;position:fixed;inset:0;background:#0d1e2f99;z-index:1000;align-items:center;justify-content:center;padding:15px}
-.modal-backdrop.show{display:flex}
-.modal{width:100%;max-width:720px;max-height:92vh;overflow:auto;background:#fff;border-radius:12px;box-shadow:0 20px 60px #0004}
-.modal-head{background:linear-gradient(110deg,var(--navy),var(--navy2));color:#fff;padding:16px 19px;display:flex;justify-content:space-between;align-items:center}
-.modal-head h3{margin:0;font-size:14px}
-.close-btn{border:0;background:#ffffff20;color:#fff;width:30px;height:30px;border-radius:6px;font-size:18px}
-.modal-body{padding:19px}
-.detail-banner{padding:14px;background:#f0f5fa;border:1px solid #e1eaf2;border-radius:8px;margin-bottom:13px}
-.detail-banner small{font-size:10px;color:var(--muted)}
-.detail-banner h2{font-size:21px;color:var(--navy);margin:5px 0 0}
-.detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-.detail-item{border:1px solid var(--line);border-radius:7px;padding:11px;min-width:0}
+.pagination span{font-size:12px;color:var(--muted);padding:0 5px}
+.modal{
+  display:none;position:fixed;inset:0;background:rgba(15,23,42,.48);
+  z-index:1000;padding:18px;align-items:center;justify-content:center;
+}
+.modal.show{display:flex}
+.modal-box{
+  width:min(560px,100%);max-height:90vh;overflow:auto;
+  background:#fff;border-radius:16px;padding:22px;
+  box-shadow:0 15px 50px rgba(0,0,0,.2);
+}
+.modal-head{
+  display:flex;justify-content:space-between;align-items:center;
+  margin-bottom:18px;
+}
+.modal-head h3{margin:0;font-size:17px}
+.close{
+  border:0;background:#f1f3f7;width:32px;height:32px;
+  border-radius:8px;font-size:19px;
+}
+.detail-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.detail-item{
+  background:#f7f8fb;border-radius:9px;padding:12px;
+  min-width:0;
+}
 .detail-item.full{grid-column:1/-1}
-.detail-item label{display:block;font-size:10px;color:var(--muted);margin-bottom:5px}
-.detail-item div{font-size:12px;font-weight:650;overflow-wrap:anywhere}
-.modal-foot{padding:12px 19px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:7px}
-.loading{text-align:center;padding:35px;color:var(--muted)}
-.spinner{width:25px;height:25px;border:3px solid #e5edf5;border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite;margin:0 auto 10px}
-@keyframes spin{to{transform:rotate(360deg)}}
-.toast{display:none;position:fixed;bottom:20px;right:20px;z-index:3000;background:#183b59;color:#fff;padding:12px 16px;border-radius:7px;font-size:11px;box-shadow:var(--shadow);max-width:calc(100% - 40px)}
-.toast.show{display:block}
-@media(max-width:950px){.chart-grid{grid-template-columns:1fr}.kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:600px){.topbar{padding:14px}.brand h1{font-size:15px}.top-actions{width:100%}.top-actions button{flex:1}.container{padding:0 11px 28px;margin:16px auto}.welcome h2{font-size:19px}.kpi{padding:13px}.kpi-value{font-size:23px}.filter-panel{padding:13px}.date-row .field{flex:1;min-width:120px}.date-row .field input{width:100%}.period-summary{margin-left:0;width:100%}.search{width:100%}.search input{width:100%}.detail-grid{grid-template-columns:1fr}.detail-item.full{grid-column:auto}}
+.detail-label{font-size:10px;color:var(--muted);margin-bottom:6px}
+.detail-value{font-size:13px;font-weight:700;overflow-wrap:anywhere}
+.loading{text-align:center;padding:45px;color:var(--muted)}
+.toast{
+  position:fixed;bottom:22px;right:22px;z-index:2000;
+  background:#172033;color:#fff;padding:12px 17px;
+  border-radius:9px;font-size:13px;
+  opacity:0;transform:translateY(10px);
+  transition:.2s;pointer-events:none;
+}
+.toast.show{opacity:1;transform:translateY(0)}
+.last-updated{font-size:11px;color:var(--muted)}
+@media(max-width:900px){
+  .kpis{grid-template-columns:repeat(2,1fr)}
+  .filters{grid-template-columns:repeat(2,1fr)}
+  .charts{grid-template-columns:1fr}
+}
+@media(max-width:560px){
+  .container{padding:14px}
+  .topbar{padding:13px}
+  .kpis{gap:9px}
+  .kpi{padding:13px}
+  .kpi-value{font-size:23px}
+  .filters{grid-template-columns:1fr 1fr}
+  .filter-search{grid-column:1/-1}
+  .filter-actions{grid-column:1/-1}
+  .filter-actions button{flex:1}
+  .detail-grid{grid-template-columns:1fr 1fr}
+}
 </style>
 </head>
 
 <body>
+
 <header class="topbar">
- <div class="topbar-inner">
   <div class="brand">
-   <div class="brand-icon">📦</div>
-   <div>
-    <h1>TNC | SPARE PARTS MANAGEMENT</h1>
-    <p>SPARE PARTS HISTORY & ANALYTICS</p>
-   </div>
+    <div class="logo">T</div>
+    <div>
+      <h1>TNC Spare Parts</h1>
+      <p>Inventory Management System</p>
+    </div>
   </div>
   <div class="top-actions">
-   <button class="btn btn-white" onclick="location.href='spare-parts.html'">← INVENTORY</button>
-   <button class="btn btn-green" onclick="exportExcel()">↓ EXPORT EXCEL</button>
-   <button class="btn btn-white" onclick="loadRecords()">↻ REFRESH</button>
+    <button class="btn" onclick="location.href='spare-parts.html'">← กลับหน้าสต็อก</button>
+    <button class="btn green" onclick="exportExcel()">↓ Export Excel</button>
+    <button class="btn primary" onclick="loadRecords()">↻ Refresh</button>
   </div>
- </div>
 </header>
 
 <main class="container">
- <div class="welcome">
-  <div>
-   <h2>Spare Parts Dashboard</h2>
-   <p>ภาพรวมการรับเข้า เบิกออก และประวัติรายการอะไหล่ทั้งหมด</p>
-  </div>
-  <div>
-   <div class="statusline"><span class="dot" id="connectionDot"></span><span id="connectionText">กำลังเชื่อมต่อฐานข้อมูล...</span></div>
-   <div class="updated" id="lastUpdated">กำลังโหลดข้อมูล...</div>
-  </div>
- </div>
 
- <section class="panel filter-panel">
-  <div class="section-head"><h3>📅 ช่วงเวลารายงาน</h3><span>REPORT PERIOD</span></div>
-  <div class="period-buttons">
-   <button class="period-btn" data-period="today" onclick="setPeriod('today')">วันนี้</button>
-   <button class="period-btn" data-period="7" onclick="setPeriod('7')">7 วัน</button>
-   <button class="period-btn" data-period="30" onclick="setPeriod('30')">30 วัน</button>
-   <button class="period-btn active" data-period="month" onclick="setPeriod('month')">เดือนนี้</button>
-   <button class="period-btn" data-period="lastmonth" onclick="setPeriod('lastmonth')">เดือนก่อน</button>
-   <button class="period-btn" data-period="3" onclick="setPeriod('3')">3 เดือน</button>
-   <button class="period-btn" data-period="6" onclick="setPeriod('6')">6 เดือน</button>
-   <button class="period-btn" data-period="year" onclick="setPeriod('year')">ปีนี้</button>
-   <button class="period-btn" data-period="all" onclick="setPeriod('all')">ทั้งหมด</button>
+  <div class="page-title">
+    <div>
+      <h2>ประวัติการเคลื่อนไหวสต็อก</h2>
+      <p>Spare Parts Stock Movement History</p>
+    </div>
+    <div class="last-updated" id="lastUpdated">กำลังโหลดข้อมูล...</div>
   </div>
-  <div class="date-row">
-   <div class="field"><label>วันที่เริ่มต้น</label><input type="date" id="dateFrom"></div>
-   <div class="field"><label>วันที่สิ้นสุด</label><input type="date" id="dateTo"></div>
-   <button class="btn btn-blue" onclick="applyCustomDate()">ค้นหาช่วงวันที่</button>
-   <button class="btn btn-gray" onclick="resetPeriod()">รีเซ็ต</button>
-   <div class="period-summary" id="periodSummary">กำลังแสดงเดือนนี้</div>
-  </div>
- </section>
 
- <section class="kpi-grid">
-  <div class="kpi">
-   <div class="kpi-label">รายการเคลื่อนไหวทั้งหมด</div>
-   <div class="kpi-value" id="totalRecords">0</div>
-   <div class="kpi-sub">TOTAL TRANSACTIONS</div>
-  </div>
-  <div class="kpi purple">
-   <div class="kpi-label">จำนวน PART NO</div>
-   <div class="kpi-value" id="totalParts">0</div>
-   <div class="kpi-sub">UNIQUE PART NUMBERS</div>
-  </div>
-  <div class="kpi green">
-   <div class="kpi-label">ยอดรับเข้า (IN)</div>
-   <div class="kpi-value" id="totalIn">0</div>
-   <div class="kpi-sub">TOTAL RECEIVED QUANTITY</div>
-  </div>
-  <div class="kpi red">
-   <div class="kpi-label">ยอดเบิกออก (OUT)</div>
-   <div class="kpi-value" id="totalOut">0</div>
-   <div class="kpi-sub">TOTAL ISSUED QUANTITY</div>
-  </div>
- </section>
+  <section class="kpis">
+    <div class="kpi records">
+      <div class="kpi-head">
+        <span class="kpi-label">รายการเคลื่อนไหว</span>
+        <span class="kpi-icon">▤</span>
+      </div>
+      <div class="kpi-value" id="totalRecords">0</div>
+      <div class="kpi-sub">จำนวนรายการตามตัวกรอง</div>
+    </div>
 
- <section class="chart-grid">
-  <div class="chart-card">
-   <div class="chart-head"><div><h3>ปริมาณรับเข้าและเบิกออก</h3><p>INBOUND VS OUTBOUND BY MONTH</p></div><span class="chart-badge">Monthly Movement</span></div>
-   <div class="chart-box"><canvas id="monthlyChart"></canvas></div>
-  </div>
-  <div class="chart-card">
-   <div class="chart-head"><div><h3>จำนวนรายการเคลื่อนไหว</h3><p>TRANSACTION TREND</p></div><span class="chart-badge">History Trend</span></div>
-   <div class="chart-box"><canvas id="trendChart"></canvas></div>
-  </div>
- </section>
+    <div class="kpi in">
+      <div class="kpi-head">
+        <span class="kpi-label">ยอดรับเข้ารวม (IN)</span>
+        <span class="kpi-icon">↓</span>
+      </div>
+      <div class="kpi-value" id="totalIn">0</div>
+      <div class="kpi-sub">จำนวนชิ้นที่รับเข้า</div>
+    </div>
 
- <section class="panel">
-  <div class="panel-head">
-   <div><h3>ประวัติการเคลื่อนไหวอะไหล่</h3><p>IN / OUT MOVEMENTS + LEGACY SPARE PARTS HISTORY</p></div>
-   <div class="search">
-    <input id="searchInput" placeholder="ค้นหา PART NO / CUSTOMER / CODE / REMARK..." oninput="applySearch()">
-    <select id="typeFilter" onchange="applySearch()">
-     <option value="ALL">ทุกประเภท</option>
-     <option value="IN">รับเข้า (IN)</option>
-     <option value="OUT">เบิกออก (OUT)</option>
-     <option value="LEGACY">ประวัติเดิม</option>
-    </select>
-    <button class="btn btn-gray" onclick="loadRecords()">↻ รีเฟรช</button>
-   </div>
-  </div>
-  <div class="table-wrap">
-   <table>
-    <thead>
-     <tr>
-      <th>#</th><th>ประเภท</th><th>PART NO</th><th>CUSTOMER</th>
-      <th>PART NAME</th><th>CODE</th><th>IN</th><th>OUT</th>
-      <th>สั่งทำเดิม</th><th>วันที่</th><th>REMARK / ผู้บันทึก</th><th>รายละเอียด</th>
-     </tr>
-    </thead>
-    <tbody id="tableBody"><tr><td colspan="12"><div class="loading"><div class="spinner"></div>กำลังโหลดข้อมูล...</div></td></tr></tbody>
-   </table>
-  </div>
-  <div class="table-footer">
-   <div style="display:flex;align-items:center;gap:9px;flex-wrap:wrap">
-    <span class="page-info" id="pageInfo">แสดง 0 รายการ</span>
-    <select class="page-size" id="pageSize" onchange="changePageSize()">
-     <option value="15">15 / หน้า</option><option value="30">30 / หน้า</option>
-     <option value="50">50 / หน้า</option><option value="100">100 / หน้า</option>
-    </select>
-   </div>
-   <div class="pagination" id="pagination"></div>
-  </div>
- </section>
+    <div class="kpi out">
+      <div class="kpi-head">
+        <span class="kpi-label">ยอดเบิกออกรวม (OUT)</span>
+        <span class="kpi-icon">↑</span>
+      </div>
+      <div class="kpi-value" id="totalOut">0</div>
+      <div class="kpi-sub">จำนวนชิ้นที่เบิกออก</div>
+    </div>
+
+    <div class="kpi parts">
+      <div class="kpi-head">
+        <span class="kpi-label">จำนวน PART</span>
+        <span class="kpi-icon">▦</span>
+      </div>
+      <div class="kpi-value" id="totalParts">0</div>
+      <div class="kpi-sub">PART NO ที่มีประวัติ</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">
+      <h3>ค้นหาและกรองข้อมูล</h3>
+      <small>ค้นหาจาก PART NO, CODE, CUSTOMER และ PART NAME</small>
+    </div>
+
+    <div class="filters">
+      <div class="field filter-search">
+        <label>ค้นหาข้อมูล</label>
+        <input id="searchInput" type="search"
+          placeholder="พิมพ์ PART NO / CODE / CUSTOMER..."
+          oninput="applyFilters()">
+      </div>
+
+      <div class="field">
+        <label>ประเภท</label>
+        <select id="typeFilter" onchange="applyFilters()">
+          <option value="">ทั้งหมด (IN / OUT)</option>
+          <option value="IN">รับเข้า (IN)</option>
+          <option value="OUT">เบิกออก (OUT)</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>วันที่เริ่มต้น</label>
+        <input id="dateFrom" type="date" onchange="applyFilters()">
+      </div>
+
+      <div class="field">
+        <label>วันที่สิ้นสุด</label>
+        <input id="dateTo" type="date" onchange="applyFilters()">
+      </div>
+
+      <div class="filter-actions">
+        <button class="btn" onclick="clearFilters()">ล้างตัวกรอง</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="charts">
+    <div class="panel">
+      <div class="panel-title">
+        <h3>ยอดรับเข้าและเบิกออก</h3>
+        <small>สรุปรายเดือน</small>
+      </div>
+      <div class="chart-box">
+        <canvas id="monthlyChart"></canvas>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">
+        <h3>สัดส่วน IN / OUT</h3>
+        <small>ตามข้อมูลที่กรอง</small>
+      </div>
+      <div class="chart-box">
+        <canvas id="typeChart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="panel-title">
+      <div>
+        <h3>รายการประวัติทั้งหมด</h3>
+        <small id="resultCount">กำลังโหลด...</small>
+      </div>
+      <div class="field" style="width:120px">
+        <select id="pageSize" onchange="changePageSize()">
+          <option value="20">20 รายการ</option>
+          <option value="50" selected>50 รายการ</option>
+          <option value="100">100 รายการ</option>
+          <option value="200">200 รายการ</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>ลำดับ</th>
+            <th>วันที่</th>
+            <th>ประเภท</th>
+            <th>Customer</th>
+            <th>Part No</th>
+            <th>CODE</th>
+            <th>Part Name</th>
+            <th>รับเข้า (IN)</th>
+            <th>เบิกออก (OUT)</th>
+            <th>หมายเหตุ</th>
+            <th>รายละเอียด</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr><td colspan="11" class="loading">กำลังโหลดข้อมูล...</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="table-footer">
+      <small id="pageInfo">-</small>
+      <div class="pagination">
+        <button id="prevBtn" onclick="changePage(-1)">ก่อนหน้า</button>
+        <span id="pageNumber">หน้า 1</span>
+        <button id="nextBtn" onclick="changePage(1)">ถัดไป</button>
+      </div>
+    </div>
+  </section>
+
 </main>
 
-<div class="modal-backdrop" id="detailModal" onclick="closeModalOutside(event)">
- <div class="modal">
-  <div class="modal-head"><h3>รายละเอียดรายการเคลื่อนไหว</h3><button class="close-btn" onclick="closeDetail()">×</button></div>
-  <div class="modal-body" id="detailContent"></div>
-  <div class="modal-foot">
-   <button class="btn btn-gray" onclick="closeDetail()">ปิด</button>
-   <button class="btn btn-blue" onclick="printDetail()">พิมพ์รายละเอียด</button>
+<div class="modal" id="detailModal" onclick="closeModalOutside(event)">
+  <div class="modal-box">
+    <div class="modal-head">
+      <h3>รายละเอียดประวัติ</h3>
+      <button class="close" onclick="closeDetail()">×</button>
+    </div>
+    <div id="detailContent"></div>
   </div>
- </div>
 </div>
+
 <div class="toast" id="toast"></div>
 
 <script>
-/* ================= CONFIG ================= */
-const SUPABASE_URL="https://enmzfxdswzhatvcenrds.supabase.co";
-const SUPABASE_KEY="sb_publishable_DkoWB0IDDgodellT5vgcLQ_YdqIhKdI";
-const MASTER_TABLE="spare_parts_master";
-const LEGACY_TABLE="spare_parts";
-const MOVEMENT_TABLE="spare_stock_movements";
-const PAGE_FETCH=1000;
+/* =====================================================
+   SUPABASE CONFIGURATION
+===================================================== */
 
-const db=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+const SUPABASE_URL = "https://enmzfxdswzhatvcenrds.supabase.co";
+const SUPABASE_KEY = "sb_publishable_DkoWB0IDDgodellT5vgcLQ_YdqIhKdI";
 
-/* ================= STATE ================= */
-let allRecords=[];
-let periodRecords=[];
-let filteredRecords=[];
-let masterRows=[];
-let currentPage=1;
-let pageSize=15;
-let activePeriod="month";
-let rangeStart="";
-let rangeEnd="";
-let selectedRecord=null;
-let monthlyChart=null;
-let trendChart=null;
+const MASTER_TABLE = "spare_parts_master";
+const MOVEMENT_TABLE = "spare_stock_movements";
 
-/* ================= HELPERS ================= */
-function el(id){return document.getElementById(id)}
-function escapeHTML(v){
- return String(v??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#039;"}[c]));
-}
-function numberFormat(v){return Number(v||0).toLocaleString("en-US")}
-function localISO(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
-function parseDate(v){
- if(!v)return null;
- const s=String(v).slice(0,10).split("-");
- if(s.length!==3)return null;
- const d=new Date(+s[0],+s[1]-1,+s[2]);
- return isNaN(d.getTime())?null:d;
-}
-function formatDate(v){
- const d=parseDate(v);
- return d?`${String(d.getDate()).padStart(2,"0")}/${String(d.getMonth()+1).padStart(2,"0")}/${d.getFullYear()}`:"-";
-}
-function showToast(msg){
- el("toast").textContent=msg;
- el("toast").classList.add("show");
- clearTimeout(window.__toastTimer);
- window.__toastTimer=setTimeout(()=>el("toast").classList.remove("show"),3500);
-}
-function startOfMonth(d){return new Date(d.getFullYear(),d.getMonth(),1)}
-function endOfMonth(d){return new Date(d.getFullYear(),d.getMonth()+1,0)}
-function monthLabel(d){return d.toLocaleDateString("th-TH",{month:"short",year:"2-digit"})}
+const db = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
 
-/* อ่านข้อมูลเป็นชุด ๆ เพื่อไม่ติด Supabase limit */
-async function fetchAllRows(table,orderColumn){
- let output=[];
- for(let from=0; ; from+=PAGE_FETCH){
-  let query=db.from(table).select("*").range(from,from+PAGE_FETCH-1);
-  if(orderColumn)query=query.order(orderColumn,{ascending:true});
-  const {data,error}=await query;
-  if(error)throw new Error(`${table}: ${error.message}`);
-  const rows=data||[];
-  output=output.concat(rows);
-  if(rows.length<PAGE_FETCH)break;
- }
- return output;
+/* =====================================================
+   GLOBAL DATA
+===================================================== */
+
+let allRecords = [];
+let filteredRecords = [];
+let currentPage = 1;
+let pageSize = 50;
+
+let monthlyChart = null;
+let typeChart = null;
+
+/* =====================================================
+   HELPERS
+===================================================== */
+
+function escapeHTML(value){
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&":"&amp;",
+    "<":"&lt;",
+    ">":"&gt;",
+    '"':"&quot;",
+    "'":"&#039;"
+  })[char]);
 }
 
-function setConnection(ok,message){
- el("connectionDot").classList.toggle("error",!ok);
- el("connectionText").textContent=message;
- el("connectionText").style.color=ok?"var(--green)":"var(--red)";
+function numberFormat(value){
+  return Number(value || 0).toLocaleString("en-US");
 }
 
-/* ================= MASTER LOOKUP ================= */
-function buildMasterLookup(){
- const map=new Map();
- masterRows.forEach(m=>{
-  const key=String(m.part_no||"").trim().toUpperCase();
-  if(!key)return;
-  if(!map.has(key))map.set(key,[]);
-  map.get(key).push(m);
- });
- return map;
-}
-function enrichMovement(row,lookup){
- const partNo=String(row.part_no||"").trim();
- const matches=lookup.get(partNo.toUpperCase())||[];
- const first=matches[0]||{};
- const type=String(row.movement_type||"").trim().toUpperCase();
- const isIn=type==="IN";
- const date=row.movement_date||row.created_at||"";
- const code=row.code||row.part_code||first.code||
-  (new Set(matches.map(x=>x.code).filter(Boolean)).size>1?"หลาย CODE":"-");
- return {
-  id:row.id,
-  source:"movement",
-  recordType:isIn?"IN":"OUT",
-  part_no:partNo,
-  customer:row.customer||first.customer||"-",
-  part_name:row.part_name||first.part_name||"-",
-  part_code:code,
-  step:row.step||"-",
-  in_qty:isIn?Number(row.quantity||0):0,
-  out_qty:isIn?0:Number(row.quantity||0),
-  order_qty:0,
-  date,
-  remark:row.remark||"",
-  movement_type:type,
-  movement_date:date,
-  created_at:row.created_at||"",
-  raw:row
- };
-}
-function enrichLegacy(row,lookup){
- const key=String(row.part_no||"").trim().toUpperCase();
- const matches=lookup.get(key)||[];
- const first=matches[0]||{};
- return {
-  id:row.id,
-  source:"legacy",
-  recordType:"LEGACY",
-  part_no:row.part_no||"",
-  customer:row.customer||first.customer||"-",
-  part_name:row.part_name||first.part_name||"-",
-  part_code:row.part_code||row.code||first.code||"-",
-  step:row.step||"-",
-  in_qty:0,
-  out_qty:Number(row.withdraw_qty||0),
-  order_qty:Number(row.order_qty||0),
-  date:row.arrival_date||row.created_at||"",
-  remark:row.remark||"",
-  created_at:row.created_at||"",
-  raw:row
- };
+function formatDate(value){
+  if(!value) return "-";
+  const date = new Date(value);
+  if(Number.isNaN(date.getTime())) return String(value);
+  return date.toLocaleDateString("th-TH",{
+    day:"2-digit",
+    month:"2-digit",
+    year:"numeric"
+  });
 }
 
-/* ================= LOAD DATA ================= */
+function dateOnly(value){
+  if(!value) return "";
+  return String(value).slice(0,10);
+}
+
+function showToast(message){
+  const el = document.getElementById("toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(()=>{
+    el.classList.remove("show");
+  },3000);
+}
+
+/* =====================================================
+   LOAD ALL ROWS
+   Supabase normally limits returned rows.
+   This function loads data in batches.
+===================================================== */
+
+async function fetchAllRows(table, orderColumn){
+  const batchSize = 1000;
+  let result = [];
+  let from = 0;
+
+  while(true){
+    let query = db
+      .from(table)
+      .select("*")
+      .range(from, from + batchSize - 1);
+
+    if(orderColumn){
+      query = query.order(orderColumn,{ascending:false});
+    }
+
+    const {data,error} = await query;
+
+    if(error) throw error;
+
+    const rows = data || [];
+    result = result.concat(rows);
+
+    if(rows.length < batchSize) break;
+
+    from += batchSize;
+  }
+
+  return result;
+}
+
+/* =====================================================
+   LOAD MASTER + MOVEMENTS
+===================================================== */
+
 async function loadRecords(){
- const tbody=el("tableBody");
- tbody.innerHTML=`<tr><td colspan="12"><div class="loading"><div class="spinner"></div>กำลังโหลดข้อมูลจากฐานข้อมูล...</div></td></tr>`;
- setConnection(true,"กำลังเชื่อมต่อฐานข้อมูล...");
- try{
-  const results=await Promise.all([
-   fetchAllRows(MOVEMENT_TABLE,"movement_date"),
-   fetchAllRows(MASTER_TABLE,"part_no"),
-   fetchAllRows(LEGACY_TABLE,"created_at")
-  ]);
+  const tbody = document.getElementById("tableBody");
+  tbody.innerHTML =
+    '<tr><td colspan="11" class="loading">กำลังโหลดข้อมูลจากฐานข้อมูล...</td></tr>';
 
-  const movements=results[0];
-  masterRows=results[1];
-  const legacy=results[2];
-  const lookup=buildMasterLookup();
+  try{
+    const [movements,masters] = await Promise.all([
+      fetchAllRows(MOVEMENT_TABLE,"movement_date"),
+      fetchAllRows(MASTER_TABLE,"part_no")
+    ]);
 
-  const movementRecords=movements.map(r=>enrichMovement(r,lookup))
-   .filter(r=>r.recordType==="IN"||r.recordType==="OUT");
-  const legacyRecords=legacy.map(r=>enrichLegacy(r,lookup));
+    /*
+      Build master lookup:
+      PART NO + CODE is preferred.
+      PART NO alone is used as fallback.
+    */
 
-  allRecords=[...movementRecords,...legacyRecords];
-  allRecords.sort((a,b)=>{
-   const da=String(a.date||"");
-   const dbb=String(b.date||"");
-   if(da!==dbb)return dbb.localeCompare(da);
-   return String(b.created_at||"").localeCompare(String(a.created_at||""));
+    const masterByPartCode = new Map();
+    const masterByPart = new Map();
+
+    masters.forEach(part=>{
+      const partNo = String(part.part_no || "").trim();
+      const code = String(part.code || "").trim();
+
+      if(!partNo) return;
+
+      masterByPart.set(partNo,part);
+
+      if(code){
+        masterByPartCode.set(partNo + "|" + code,part);
+      }
+    });
+
+    allRecords = movements.map(movement=>{
+      const partNo = String(movement.part_no || "").trim();
+      const code = String(movement.code || "").trim();
+
+      const master =
+        masterByPartCode.get(partNo + "|" + code) ||
+        masterByPart.get(partNo) ||
+        {};
+
+      const type = String(
+        movement.movement_type || ""
+      ).trim().toUpperCase();
+
+      const quantity = Number(movement.quantity || 0);
+
+      return {
+        id: movement.id ?? null,
+        part_no: partNo,
+        code: code || master.code || "",
+        customer: movement.customer || master.customer || "",
+        part_name: movement.part_name || master.part_name || "",
+        standard: movement.standard || master.standard || "",
+        movement_type: type,
+        quantity: quantity,
+        in_qty: type === "IN" ? quantity : 0,
+        out_qty: type === "OUT" ? quantity : 0,
+        movement_date:
+          movement.movement_date ||
+          movement.created_at ||
+          "",
+        remark: movement.remark || "",
+        created_at: movement.created_at || "",
+        raw: movement
+      };
+    });
+
+    allRecords.sort((a,b)=>{
+      return String(b.movement_date).localeCompare(
+        String(a.movement_date)
+      );
+    });
+
+    document.getElementById("lastUpdated").textContent =
+      "อัปเดตล่าสุด " + new Date().toLocaleString("th-TH");
+
+    applyFilters();
+
+  }catch(error){
+    console.error("History Load Error:",error);
+
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="11" class="empty">
+          โหลดข้อมูลไม่สำเร็จ<br><br>
+          ${escapeHTML(error.message || error)}
+        </td>
+      </tr>
+    `;
+
+    showToast("โหลดข้อมูลไม่สำเร็จ");
+  }
+}
+
+/* =====================================================
+   FILTERS
+===================================================== */
+
+function applyFilters(){
+  const keyword = document
+    .getElementById("searchInput")
+    .value.trim().toLowerCase();
+
+  const type = document.getElementById("typeFilter").value;
+  const dateFrom = document.getElementById("dateFrom").value;
+  const dateTo = document.getElementById("dateTo").value;
+
+  filteredRecords = allRecords.filter(row=>{
+    const searchText = [
+      row.part_no,
+      row.code,
+      row.customer,
+      row.part_name,
+      row.standard,
+      row.remark,
+      row.movement_type
+    ].join(" ").toLowerCase();
+
+    if(keyword && !searchText.includes(keyword)) return false;
+    if(type && row.movement_type !== type) return false;
+
+    const rowDate = dateOnly(row.movement_date);
+
+    if(dateFrom && (!rowDate || rowDate < dateFrom)) return false;
+    if(dateTo && (!rowDate || rowDate > dateTo)) return false;
+
+    return true;
   });
 
-  setConnection(true,"เชื่อมต่อฐานข้อมูลแล้ว");
-  el("lastUpdated").textContent=
-   `อัปเดต ${new Date().toLocaleString("th-TH")} | IN/OUT ${movementRecords.length.toLocaleString()} | ประวัติเดิม ${legacyRecords.length.toLocaleString()}`;
-
-  refreshPeriod();
- }catch(error){
-  console.error(error);
-  setConnection(false,"โหลดข้อมูลไม่สำเร็จ");
-  tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><strong>ไม่สามารถโหลดข้อมูลได้</strong>${escapeHTML(error.message)}</div></td></tr>`;
-  showToast("โหลดข้อมูลไม่สำเร็จ: "+error.message);
- }
+  currentPage = 1;
+  updateDashboard();
+  updateCharts();
+  renderTable();
 }
 
-/* ================= PERIOD FILTER ================= */
-function setPeriod(period){
- activePeriod=period;
- document.querySelectorAll(".period-btn").forEach(b=>b.classList.toggle("active",b.dataset.period===period));
- const now=new Date();
- const today=new Date(now.getFullYear(),now.getMonth(),now.getDate());
- let from=null,to=new Date(today);
-
- if(period==="today")from=new Date(today);
- if(period==="7"){from=new Date(today);from.setDate(from.getDate()-6)}
- if(period==="30"){from=new Date(today);from.setDate(from.getDate()-29)}
- if(period==="month"){from=startOfMonth(today);to=endOfMonth(today)}
- if(period==="lastmonth"){const d=new Date(today.getFullYear(),today.getMonth()-1,1);from=startOfMonth(d);to=endOfMonth(d)}
- if(period==="3")from=new Date(today.getFullYear(),today.getMonth()-2,1);
- if(period==="6")from=new Date(today.getFullYear(),today.getMonth()-5,1);
- if(period==="year")from=new Date(today.getFullYear(),0,1);
- if(period==="all"){from=null;to=null}
-
- rangeStart=from?localISO(from):"";
- rangeEnd=to?localISO(to):"";
- el("dateFrom").value=rangeStart;
- el("dateTo").value=rangeEnd;
- refreshPeriod();
-}
-function applyCustomDate(){
- const from=el("dateFrom").value,to=el("dateTo").value;
- if(from&&to&&from>to){showToast("วันที่เริ่มต้นต้องไม่เกินวันที่สิ้นสุด");return}
- activePeriod="custom";rangeStart=from;rangeEnd=to;
- document.querySelectorAll(".period-btn").forEach(b=>b.classList.remove("active"));
- refreshPeriod();
-}
-function resetPeriod(){setPeriod("month")}
-function refreshPeriod(){
- periodRecords=allRecords.filter(r=>{
-  const date=String(r.date||"").slice(0,10);
-  if(rangeStart&&(!date||date<rangeStart))return false;
-  if(rangeEnd&&(!date||date>rangeEnd))return false;
-  return true;
- });
- const labels={today:"วันนี้","7":"7 วันย้อนหลัง","30":"30 วันย้อนหลัง",month:"เดือนนี้",lastmonth:"เดือนก่อน","3":"3 เดือนย้อนหลัง","6":"6 เดือนย้อนหลัง",year:"ปีนี้",all:"ทั้งหมด",custom:"ช่วงวันที่กำหนด"};
- let label=labels[activePeriod]||"ทั้งหมด";
- if(activePeriod==="custom")label+=` (${rangeStart||"ไม่กำหนด"} ถึง ${rangeEnd||"ไม่กำหนด"})`;
- el("periodSummary").textContent="กำลังแสดง: "+label;
- applySearch();
+function clearFilters(){
+  document.getElementById("searchInput").value = "";
+  document.getElementById("typeFilter").value = "";
+  document.getElementById("dateFrom").value = "";
+  document.getElementById("dateTo").value = "";
+  applyFilters();
 }
 
-/* ================= DASHBOARD ================= */
+/* =====================================================
+   DASHBOARD
+===================================================== */
+
 function updateDashboard(){
- const totalIn=periodRecords.reduce((s,r)=>s+Number(r.in_qty||0),0);
- const totalOut=periodRecords.reduce((s,r)=>s+Number(r.out_qty||0),0);
- const parts=new Set(periodRecords.map(r=>r.part_no).filter(Boolean));
- el("totalRecords").textContent=numberFormat(periodRecords.length);
- el("totalParts").textContent=numberFormat(parts.size);
- el("totalIn").textContent=numberFormat(totalIn);
- el("totalOut").textContent=numberFormat(totalOut);
-}
-function getMonthlyData(){
- const dates=periodRecords.map(r=>parseDate(r.date)).filter(Boolean).sort((a,b)=>a-b);
- let start=rangeStart?parseDate(rangeStart):(dates[0]||new Date());
- let end=rangeEnd?parseDate(rangeEnd):(dates[dates.length-1]||new Date());
- start=new Date(start.getFullYear(),start.getMonth(),1);
- end=new Date(end.getFullYear(),end.getMonth(),1);
- const months=[],cursor=new Date(start);
- while(cursor<=end&&months.length<60){
-  months.push({key:`${cursor.getFullYear()}-${String(cursor.getMonth()+1).padStart(2,"0")}`,label:monthLabel(cursor),in:0,out:0,count:0});
-  cursor.setMonth(cursor.getMonth()+1);
- }
- const map=new Map(months.map(m=>[m.key,m]));
- periodRecords.forEach(r=>{
-  const key=String(r.date||"").slice(0,7),m=map.get(key);
-  if(!m)return;
-  m.in+=Number(r.in_qty||0);
-  m.out+=Number(r.out_qty||0);
-  m.count++;
- });
- return months;
-}
-function renderCharts(){
- if(!window.Chart)return;
- const months=getMonthlyData();
- const labels=months.map(m=>m.label);
- const common={
-  responsive:true,maintainAspectRatio:false,
-  interaction:{intersect:false,mode:"index"},
-  plugins:{legend:{position:"bottom",labels:{usePointStyle:true,boxWidth:7,font:{size:10}}}},
-  scales:{
-   x:{grid:{display:false},ticks:{font:{size:10},color:"#8291a1"}},
-   y:{beginAtZero:true,ticks:{precision:0,font:{size:10},color:"#8291a1"},grid:{color:"#edf1f5"}}
-  }
- };
- if(monthlyChart)monthlyChart.destroy();
- monthlyChart=new Chart(el("monthlyChart"),{
-  type:"bar",
-  data:{labels,datasets:[
-   {label:"รับเข้า (IN)",data:months.map(m=>m.in),backgroundColor:"#15966a",borderRadius:4,maxBarThickness:25},
-   {label:"เบิกออก (OUT)",data:months.map(m=>m.out),backgroundColor:"#d94d55",borderRadius:4,maxBarThickness:25}
-  ]},
-  options:common
- });
- if(trendChart)trendChart.destroy();
- trendChart=new Chart(el("trendChart"),{
-  type:"line",
-  data:{labels,datasets:[{label:"จำนวนรายการ",data:months.map(m=>m.count),borderColor:"#347fbd",backgroundColor:"rgba(52,127,189,.10)",fill:true,tension:.3,pointRadius:3}]},
-  options:{...common,plugins:{legend:{display:false}}}
- });
+  const totalIn = filteredRecords.reduce(
+    (sum,row)=>sum + row.in_qty,0
+  );
+
+  const totalOut = filteredRecords.reduce(
+    (sum,row)=>sum + row.out_qty,0
+  );
+
+  const parts = new Set(
+    filteredRecords.map(row=>row.part_no).filter(Boolean)
+  );
+
+  document.getElementById("totalRecords").textContent =
+    numberFormat(filteredRecords.length);
+
+  document.getElementById("totalIn").textContent =
+    numberFormat(totalIn);
+
+  document.getElementById("totalOut").textContent =
+    numberFormat(totalOut);
+
+  document.getElementById("totalParts").textContent =
+    numberFormat(parts.size);
+
+  document.getElementById("resultCount").textContent =
+    "พบ " + numberFormat(filteredRecords.length) + " รายการ";
 }
 
-/* ================= SEARCH ================= */
-function applySearch(){
- const keyword=el("searchInput").value.trim().toLowerCase();
- const type=el("typeFilter").value;
- filteredRecords=periodRecords.filter(r=>{
-  const haystack=[r.part_no,r.step,r.customer,r.part_name,r.part_code,r.remark,r.recordType].join(" ").toLowerCase();
-  return (!keyword||haystack.includes(keyword))&&(type==="ALL"||r.recordType===type);
- });
- currentPage=1;
- updateDashboard();
- renderCharts();
- renderTable();
+/* =====================================================
+   CHARTS
+===================================================== */
+
+function updateCharts(){
+  const monthMap = new Map();
+
+  filteredRecords.forEach(row=>{
+    const date = dateOnly(row.movement_date);
+    if(!date || date.length < 7) return;
+
+    const month = date.slice(0,7);
+
+    if(!monthMap.has(month)){
+      monthMap.set(month,{IN:0,OUT:0});
+    }
+
+    const item = monthMap.get(month);
+
+    if(row.movement_type === "IN") item.IN += row.quantity;
+    if(row.movement_type === "OUT") item.OUT += row.quantity;
+  });
+
+  const months = Array.from(monthMap.keys()).sort().slice(-12);
+
+  const labels = months.map(month=>{
+    const [year,mon] = month.split("-");
+    return mon + "/" + year;
+  });
+
+  const inData = months.map(m=>monthMap.get(m).IN);
+  const outData = months.map(m=>monthMap.get(m).OUT);
+
+  const ctx1 = document.getElementById("monthlyChart");
+
+  if(monthlyChart) monthlyChart.destroy();
+
+  monthlyChart = new Chart(ctx1,{
+    type:"bar",
+    data:{
+      labels,
+      datasets:[
+        {
+          label:"รับเข้า (IN)",
+          data:inData,
+          backgroundColor:"#16a36a",
+          borderRadius:5
+        },
+        {
+          label:"เบิกออก (OUT)",
+          data:outData,
+          backgroundColor:"#e34d59",
+          borderRadius:5
+        }
+      ]
+    },
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      plugins:{
+        legend:{position:"bottom"}
+      },
+      scales:{
+        y:{beginAtZero:true,ticks:{precision:0}},
+        x:{grid:{display:false}}
+      }
+    }
+  });
+
+  const totalIn = filteredRecords.reduce(
+    (sum,row)=>sum + row.in_qty,0
+  );
+
+  const totalOut = filteredRecords.reduce(
+    (sum,row)=>sum + row.out_qty,0
+  );
+
+  const ctx2 = document.getElementById("typeChart");
+
+  if(typeChart) typeChart.destroy();
+
+  typeChart = new Chart(ctx2,{
+    type:"doughnut",
+    data:{
+      labels:["รับเข้า (IN)","เบิกออก (OUT)"],
+      datasets:[{
+        data:[totalIn,totalOut],
+        backgroundColor:["#16a36a","#e34d59"],
+        borderWidth:0
+      }]
+    },
+    options:{
+      responsive:true,
+      maintainAspectRatio:false,
+      cutout:"68%",
+      plugins:{
+        legend:{position:"bottom"}
+      }
+    }
+  });
 }
 
-/* ================= TABLE ================= */
+/* =====================================================
+   TABLE
+===================================================== */
+
 function renderTable(){
- const tbody=el("tableBody");
- const totalPages=Math.max(1,Math.ceil(filteredRecords.length/pageSize));
- if(currentPage>totalPages)currentPage=totalPages;
- const start=(currentPage-1)*pageSize;
- const rows=filteredRecords.slice(start,start+pageSize);
+  const tbody = document.getElementById("tableBody");
 
- if(!rows.length){
-  tbody.innerHTML=`<tr><td colspan="12"><div class="empty"><strong>ไม่พบข้อมูล</strong>ไม่มีรายการในช่วงเวลาหรือคำค้นหานี้</div></td></tr>`;
- }else{
-  tbody.innerHTML=rows.map((r,i)=>{
-   let tag=r.recordType==="IN"?'<span class="tag tag-in">รับเข้า IN</span>':
-    r.recordType==="OUT"?'<span class="tag tag-out">เบิกออก OUT</span>':
-    '<span class="tag tag-legacy">ประวัติเดิม</span>';
-   return `<tr>
-    <td>${start+i+1}</td>
-    <td>${tag}</td>
-    <td class="part-no">${escapeHTML(r.part_no||"-")}</td>
-    <td>${escapeHTML(r.customer||"-")}</td>
-    <td>${escapeHTML(r.part_name||"-")}</td>
-    <td>${escapeHTML(r.part_code||"-")}</td>
-    <td class="qty" style="color:var(--green)">${r.in_qty?numberFormat(r.in_qty):"-"}</td>
-    <td class="qty" style="color:var(--red)">${r.out_qty?numberFormat(r.out_qty):"-"}</td>
-    <td class="qty">${r.order_qty?numberFormat(r.order_qty):"-"}</td>
-    <td>${formatDate(r.date)}</td>
-    <td class="remark" title="${escapeHTML(r.remark)}">${escapeHTML(r.remark||"-")}</td>
-    <td><button class="btn btn-blue btn-sm" onclick="openDetail(${start+i})">รายละเอียด</button></td>
-   </tr>`;
-  }).join("");
- }
- const from=filteredRecords.length?start+1:0;
- const to=Math.min(start+pageSize,filteredRecords.length);
- el("pageInfo").textContent=`แสดง ${numberFormat(from)}-${numberFormat(to)} จาก ${numberFormat(filteredRecords.length)} รายการ`;
- renderPagination(totalPages);
-}
-function renderPagination(total){
- let html=`<button onclick="goPage(${currentPage-1})" ${currentPage<=1?"disabled":""}>‹</button>`;
- let pages=[];
- if(total<=5){for(let i=1;i<=total;i++)pages.push(i)}
- else{
-  let s=Math.max(1,currentPage-2),e=Math.min(total,s+4);
-  if(e-s<4)s=Math.max(1,e-4);
-  for(let i=s;i<=e;i++)pages.push(i);
- }
- pages.forEach(p=>html+=`<button class="${p===currentPage?"active":""}" onclick="goPage(${p})">${p}</button>`);
- html+=`<button onclick="goPage(${currentPage+1})" ${currentPage>=total?"disabled":""}>›</button>`;
- el("pagination").innerHTML=html;
-}
-function goPage(p){
- const total=Math.max(1,Math.ceil(filteredRecords.length/pageSize));
- if(p<1||p>total)return;
- currentPage=p;renderTable();
-}
-function changePageSize(){pageSize=Number(el("pageSize").value);currentPage=1;renderTable()}
+  const total = filteredRecords.length;
+  const totalPages = Math.max(1,Math.ceil(total/pageSize));
 
-/* ================= DETAILS ================= */
+  if(currentPage > totalPages) currentPage = totalPages;
+
+  const start = (currentPage - 1) * pageSize;
+  const pageRows = filteredRecords.slice(start,start + pageSize);
+
+  if(!pageRows.length){
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="11" class="empty">
+          ไม่พบประวัติการเคลื่อนไหว
+        </td>
+      </tr>
+    `;
+  }else{
+    tbody.innerHTML = pageRows.map((row,index)=>{
+      const realIndex = start + index;
+      const typeClass = row.movement_type === "IN" ? "IN" : "OUT";
+
+      return `
+        <tr>
+          <td>${numberFormat(realIndex + 1)}</td>
+          <td>${escapeHTML(formatDate(row.movement_date))}</td>
+          <td>
+            <span class="type ${typeClass}">
+              ${escapeHTML(row.movement_type || "-")}
+            </span>
+          </td>
+          <td>${escapeHTML(row.customer || "-")}</td>
+          <td><b>${escapeHTML(row.part_no || "-")}</b></td>
+          <td>${escapeHTML(row.code || "-")}</td>
+          <td>${escapeHTML(row.part_name || "-")}</td>
+          <td class="qty-in">${row.in_qty ? "+" + numberFormat(row.in_qty) : "-"}</td>
+          <td class="qty-out">${row.out_qty ? "-" + numberFormat(row.out_qty) : "-"}</td>
+          <td>${escapeHTML(row.remark || "-")}</td>
+          <td>
+            <button class="view-btn" onclick="openDetail(${realIndex})">
+              ดูรายละเอียด
+            </button>
+          </td>
+        </tr>
+      `;
+    }).join("");
+  }
+
+  document.getElementById("pageInfo").textContent =
+    total
+      ? `แสดง ${numberFormat(start+1)}-${numberFormat(Math.min(start+pageSize,total))} จาก ${numberFormat(total)} รายการ`
+      : "ไม่มีข้อมูล";
+
+  document.getElementById("pageNumber").textContent =
+    `หน้า ${currentPage} / ${totalPages}`;
+
+  document.getElementById("prevBtn").disabled = currentPage <= 1;
+  document.getElementById("nextBtn").disabled = currentPage >= totalPages;
+}
+
+function changePage(direction){
+  const totalPages = Math.max(1,Math.ceil(filteredRecords.length/pageSize));
+
+  currentPage += direction;
+  currentPage = Math.max(1,Math.min(currentPage,totalPages));
+
+  renderTable();
+}
+
+function changePageSize(){
+  pageSize = Number(document.getElementById("pageSize").value) || 50;
+  currentPage = 1;
+  renderTable();
+}
+
+/* =====================================================
+   DETAIL MODAL
+===================================================== */
+
 function openDetail(index){
- const r=filteredRecords[index];
- if(!r)return;
- selectedRecord=r;
- const fields=[
-  ["ประเภท",r.recordType==="IN"?"รับเข้า (IN)":r.recordType==="OUT"?"เบิกออก (OUT)":"ประวัติเดิม"],
-  ["PART NO",r.part_no],["CUSTOMER",r.customer],["PART NAME",r.part_name],
-  ["CODE",r.part_code],["PROCESS / STEP",r.step],
-  ["จำนวนรับเข้า (IN)",numberFormat(r.in_qty)],
-  ["จำนวนเบิกออก (OUT)",numberFormat(r.out_qty)],
-  ["จำนวนสั่งทำเดิม",numberFormat(r.order_qty)],
-  ["วันที่รายการ",formatDate(r.date)],["หมายเหตุ / ผู้บันทึก",r.remark],
-  ["แหล่งข้อมูล",r.source==="movement"?MOVEMENT_TABLE:LEGACY_TABLE],
-  ["Record ID",r.id]
- ];
- el("detailContent").innerHTML=`
-  <div class="detail-banner"><small>PART NUMBER</small><h2>${escapeHTML(r.part_no||"-")}</h2></div>
-  <div class="detail-grid">${fields.map(([k,v])=>`<div class="detail-item ${k.includes("หมายเหตุ")?"full":""}"><label>${escapeHTML(k)}</label><div>${escapeHTML(v??"-")}</div></div>`).join("")}</div>`;
- el("detailModal").classList.add("show");
-}
-function closeDetail(){el("detailModal").classList.remove("show")}
-function closeModalOutside(e){if(e.target.id==="detailModal")closeDetail()}
-function printDetail(){
- if(!selectedRecord){showToast("ไม่พบข้อมูล");return}
- const r=selectedRecord;
- const fields=[
-  ["ประเภท",r.recordType],["PART NO",r.part_no],["CUSTOMER",r.customer],
-  ["PART NAME",r.part_name],["CODE",r.part_code],["PROCESS",r.step],
-  ["IN",r.in_qty],["OUT",r.out_qty],["สั่งทำเดิม",r.order_qty],
-  ["วันที่",formatDate(r.date)],["หมายเหตุ",r.remark],
-  ["แหล่งข้อมูล",r.source],["Record ID",r.id]
- ];
- const w=window.open("","_blank","width=900,height=750");
- if(!w){showToast("กรุณาอนุญาต Pop-up");return}
- w.document.write(`<!DOCTYPE html><html lang="th"><head><meta charset="UTF-8"><title>TNC Spare Parts Record</title>
- <style>body{font-family:Segoe UI,Tahoma,sans-serif;margin:35px;color:#243447}h1{color:#173653;font-size:20px}table{width:100%;border-collapse:collapse;margin-top:20px}td,th{border:1px solid #d7e0e8;padding:11px;text-align:left;font-size:13px}th{width:32%;background:#f1f5f9}@page{size:A4;margin:15mm}</style></head><body>
- <h1>TNC | SPARE PARTS MANAGEMENT</h1><p>SPARE PARTS TRANSACTION RECORD</p>
- <table>${fields.map(([k,v])=>`<tr><th>${escapeHTML(k)}</th><td>${escapeHTML(v??"-")}</td></tr>`).join("")}</table>
- <p style="margin-top:30px;font-size:11px">พิมพ์เมื่อ ${new Date().toLocaleString("th-TH")}</p><script>window.onload=()=>window.print();<\/script></body></html>`);
- w.document.close();
+  const row = filteredRecords[index];
+  if(!row) return;
+
+  const typeText = row.movement_type === "IN"
+    ? '<span class="type IN">IN - รับเข้า</span>'
+    : '<span class="type OUT">OUT - เบิกออก</span>';
+
+  document.getElementById("detailContent").innerHTML = `
+    <div style="margin-bottom:15px">${typeText}</div>
+
+    <div class="detail-grid">
+      <div class="detail-item">
+        <div class="detail-label">วันที่ทำรายการ</div>
+        <div class="detail-value">${escapeHTML(formatDate(row.movement_date))}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">ประเภท</div>
+        <div class="detail-value">${escapeHTML(row.movement_type)}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">Customer</div>
+        <div class="detail-value">${escapeHTML(row.customer || "-")}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">Part No</div>
+        <div class="detail-value">${escapeHTML(row.part_no || "-")}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">CODE</div>
+        <div class="detail-value">${escapeHTML(row.code || "-")}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">Part Name</div>
+        <div class="detail-value">${escapeHTML(row.part_name || "-")}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">Standard</div>
+        <div class="detail-value">${escapeHTML(row.standard || "-")}</div>
+      </div>
+
+      <div class="detail-item">
+        <div class="detail-label">จำนวน</div>
+        <div class="detail-value" style="color:${row.movement_type==="IN"?"#16a36a":"#e34d59"}">
+          ${numberFormat(row.quantity)} ชิ้น
+        </div>
+      </div>
+
+      <div class="detail-item full">
+        <div class="detail-label">หมายเหตุ</div>
+        <div class="detail-value">${escapeHTML(row.remark || "-")}</div>
+      </div>
+
+      <div class="detail-item full">
+        <div class="detail-label">เวลาที่สร้างรายการ</div>
+        <div class="detail-value">${escapeHTML(row.created_at || "-")}</div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("detailModal").classList.add("show");
 }
 
-/* ================= EXPORT ================= */
+function closeDetail(){
+  document.getElementById("detailModal").classList.remove("show");
+}
+
+function closeModalOutside(event){
+  if(event.target.id === "detailModal") closeDetail();
+}
+
+/* =====================================================
+   EXPORT EXCEL
+===================================================== */
+
 function exportExcel(){
- if(!window.XLSX){showToast("โหลดระบบ Excel ไม่สำเร็จ");return}
- if(!filteredRecords.length){showToast("ไม่มีข้อมูลสำหรับส่งออก");return}
- const data=filteredRecords.map((r,i)=>({
-  "No":i+1,"ประเภท":r.recordType,"PART NO":r.part_no,
-  "Customer":r.customer,"Part Name":r.part_name,"CODE":r.part_code,
-  "IN":Number(r.in_qty||0),"OUT":Number(r.out_qty||0),
-  "สั่งทำเดิม":Number(r.order_qty||0),"วันที่":formatDate(r.date),
-  "Remark":r.remark||"","แหล่งข้อมูล":r.source
- }));
- const ws=XLSX.utils.json_to_sheet(data);
- ws["!cols"]=[{wch:7},{wch:15},{wch:18},{wch:18},{wch:25},{wch:18},{wch:10},{wch:10},{wch:12},{wch:15},{wch:28},{wch:22}];
- const wb=XLSX.utils.book_new();
- XLSX.utils.book_append_sheet(wb,ws,"Spare Parts History");
- const d=new Date(),name=`TNC_Spare_Parts_History_${d.getFullYear()}${String(d.getMonth()+1).padStart(2,"0")}${String(d.getDate()).padStart(2,"0")}.xlsx`;
- XLSX.writeFile(wb,name);
- showToast("Export Excel เรียบร้อย");
+  if(!filteredRecords.length){
+    showToast("ไม่มีข้อมูลสำหรับ Export");
+    return;
+  }
+
+  const exportRows = filteredRecords.map((row,index)=>({
+    "No":index+1,
+    "Date":dateOnly(row.movement_date),
+    "Type":row.movement_type,
+    "Customer":row.customer,
+    "Part No":row.part_no,
+    "CODE":row.code,
+    "Part Name":row.part_name,
+    "Standard":row.standard,
+    "IN":row.in_qty,
+    "OUT":row.out_qty,
+    "Quantity":row.quantity,
+    "Remark":row.remark
+  }));
+
+  const worksheet = XLSX.utils.json_to_sheet(exportRows);
+  const workbook = XLSX.utils.book_new();
+
+  XLSX.utils.book_append_sheet(workbook,worksheet,"Stock History");
+
+  const today = new Date().toISOString().slice(0,10);
+  XLSX.writeFile(workbook,`TNC_Spare_History_${today}.xlsx`);
+
+  showToast("Export Excel เรียบร้อย");
 }
 
-/* ================= INIT ================= */
-el("searchInput").addEventListener("keydown",e=>{
- if(e.key==="Escape"){e.target.value="";applySearch()}
-});
-loadRecords().then(()=>setPeriod("month"));
+/* =====================================================
+   START
+===================================================== */
+
+loadRecords();
 </script>
+
 </body>
 </html>
