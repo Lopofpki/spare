@@ -652,8 +652,23 @@ function updateStats(){
 // ==========================================
 
 function getCodeRows(no){
-  return masterParts.filter(x=>partNo(x).toLowerCase()===String(no).toLowerCase())
-    .sort((a,b)=>Number(a.source_excel_row??a.sort_order??0)-Number(b.source_excel_row??b.sort_order??0));
+  // ใน Excel จะใส่ Part No เฉพาะแถวแรกของกลุ่ม ส่วน CODE แถวถัดไปเว้น Part No ไว้
+  // จึงต้องจับกลุ่มจากลำดับแถว Excel โดยไม่แก้ค่าช่องว่างในฐานข้อมูล
+  const target=String(no||'').trim().toLowerCase();
+  const ordered=[...masterParts].sort((a,b)=>
+    Number(a.source_excel_row??a.sort_order??0)-Number(b.source_excel_row??b.sort_order??0)
+  );
+  const result=[];
+  let activePartNo='';
+
+  for(const row of ordered){
+    const explicitPartNo=partNo(row);
+    if(explicitPartNo) activePartNo=explicitPartNo;
+
+    // แสดงเฉพาะแถวที่มี CODE และอยู่ในกลุ่ม PART ที่เลือก
+    if(activePartNo.toLowerCase()===target && code(row)) result.push(row);
+  }
+  return result;
 }
 
 async function openPartByNo(no){
